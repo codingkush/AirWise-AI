@@ -323,6 +323,7 @@ function App() {
   const [cpcbLoading, setCpcbLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [dataStatus, setDataStatus] = useState('loading')
+  const [backendStatus, setBackendStatus] = useState('checking')
   const [forecast, setForecast] = useState([])
   const [activeForecastIndex, setActiveForecastIndex] = useState(null)
   const [isThinking, setIsThinking] = useState(false)
@@ -622,6 +623,15 @@ function App() {
   }
 
   const cpcbInFlightRef = useRef(new Map())
+  const healthCheckInFlightRef = useRef(null)
+  const healthRetryTimerRef = useRef(null)
+  const airRef = useRef(air)
+  const cpcbRef = useRef(cpcb)
+
+  useEffect(() => {
+    airRef.current = air
+    cpcbRef.current = cpcb
+  }, [air, cpcb])
 
   const fetchCpcbForLocation = useCallback(async (targetLocation) => {
     const reqKey = `${Number(targetLocation.latitude).toFixed(2)},${Number(targetLocation.longitude).toFixed(2)}|${String(targetLocation.city || '').trim().toLowerCase()}`
@@ -787,12 +797,93 @@ function App() {
     return () => clearInterval(interval)
   }, [refreshLiveData])
 
+  const checkBackendHealth = useCallback(async ({ attempt = 0, autoRetry = true } = {}) => {
+    const runAttempt = async (stepAttempt, allowAutoRetry) => {
+      if (healthCheckInFlightRef.current) {
+        return healthCheckInFlightRef.current
+      }
+      if (healthRetryTimerRef.current) {
+        clearTimeout(healthRetryTimerRef.current)
+        healthRetryTimerRef.current = null
+      }
+
+      const slowTimer = stepAttempt === 0
+        ? setTimeout(() => {
+            setBackendStatus((curr) => (curr === 'checking' ? 'waking' : curr))
+          }, 800)
+        : null
+
+      if (stepAttempt > 0) {
+        setBackendStatus('waking')
+      }
+
+      const runCheck = (async () => {
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), 4500)
+        try {
+          const response = await fetch('/api/health', { signal: controller.signal })
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`)
+          }
+          const data = await response.json()
+          if (data?.status !== 'ok') {
+            throw new Error('Backend not ready')
+          }
+          setBackendStatus('ready')
+          const currCpcb = cpcbRef.current
+          const currAir = airRef.current
+          if (
+            stepAttempt > 0
+            && currAir
+            && Number.isFinite(currAir.latitude)
+            && Number.isFinite(currAir.longitude)
+            && (!currCpcb || ['BACKEND_UNREACHABLE', 'NETWORK_ERROR', 'TIMEOUT'].includes(currCpcb.errorCode))
+          ) {
+            fetchCpcbForLocation({
+              city: currAir.city,
+              country: currAir.country,
+              latitude: currAir.latitude,
+              longitude: currAir.longitude,
+            })
+          }
+          return true
+        } catch {
+          const retryDelays = [5000, 10000, 15000]
+          if (allowAutoRetry && stepAttempt < retryDelays.length) {
+            setBackendStatus('waking')
+            healthRetryTimerRef.current = setTimeout(() => {
+              runAttempt(stepAttempt + 1, true)
+            }, retryDelays[stepAttempt])
+          } else {
+            setBackendStatus('unavailable')
+          }
+          return false
+        } finally {
+          if (slowTimer) clearTimeout(slowTimer)
+          clearTimeout(timeout)
+          healthCheckInFlightRef.current = null
+        }
+      })()
+
+      healthCheckInFlightRef.current = runCheck
+      return runCheck
+    }
+
+    return runAttempt(attempt, autoRetry)
+  }, [fetchCpcbForLocation])
+
   useEffect(() => {
     const initialLocation = loadSavedLocation()
+    checkBackendHealth({ attempt: 0, autoRetry: true })
     const timer = setTimeout(() => {
       fetchAirQualityForLocation(initialLocation, { keepExistingOnError: false })
     }, 150)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      if (healthRetryTimerRef.current) {
+        clearTimeout(healthRetryTimerRef.current)
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -1674,6 +1765,31 @@ function App() {
           </div>
         </div>
         {locationMessage && <div className="location-alert" role="status">{locationMessage}</div>}
+        {(backendStatus === 'waking' || backendStatus === 'unavailable') && (
+          <div className={`backend-status-banner ${backendStatus}`} role="status">
+            <div className="backend-status-copy">
+              <span className="backend-status-dot" aria-hidden="true" />
+              <span>
+                {backendStatus === 'waking'
+                  ? (language === 'hi'
+                      ? 'AirWise सेवाओं से जुड़ रहे हैं। इसमें थोड़ा समय लग सकता है।'
+                      : 'Connecting to AirWise services. This may take a moment.')
+                  : (language === 'hi'
+                      ? 'AirWise बैकएंड सेवाएं अभी उपलब्ध नहीं हैं। मॉडल AQI और स्थानीय सलाह उपलब्ध हैं।'
+                      : 'AirWise backend services are temporarily unavailable. Modelled AQI and local guidance remain usable.')}
+              </span>
+            </div>
+            {backendStatus === 'unavailable' && (
+              <button
+                type="button"
+                className="backend-retry-btn"
+                onClick={() => checkBackendHealth({ attempt: 1, autoRetry: false })}
+              >
+                {language === 'hi' ? 'पुनः प्रयास करें' : 'Retry connection'}
+              </button>
+            )}
+          </div>
+        )}
         {!tourDismissed && !tourOpen && !demoMode && (
           <div className="tour-entry-bar" role="region" aria-label={language === 'hi' ? 'मार्गदर्शित परिचय' : 'Guided tour prompt'}>
             <span>
@@ -1742,16 +1858,29 @@ function App() {
               </div>
             </div>
             <div className="aqi-main">
-              <div className={`aqi-score ${status.tone}`}>
-                <span>{loading && air.aqi === null ? '...' : (air.aqi ?? '--')}</span>
-                <small>US AQI</small>
-              </div>
-              <div className="aqi-description">
-                <span className={`status-pill ${status.tone}`}>
-                  {loading && air.aqi === null ? (language === 'hi' ? 'लोड हो रहा है' : 'Loading') : status.label}
-                </span>
-                <p>{loading && air.aqi === null ? (language === 'hi' ? 'वायु गुणवत्ता डेटा लोड हो रहा है...' : 'Fetching air quality data...') : status.advice}</p>
-              </div>
+              {loading && air.aqi === null ? (
+                <div className="aqi-skeleton-wrap" aria-busy="true" aria-label={language === 'hi' ? 'वायु गुणवत्ता डेटा लोड हो रहा है' : 'Loading air quality data'}>
+                  <div className="skeleton-circle" />
+                  <div className="aqi-skeleton-lines">
+                    <div className="skeleton-line short" />
+                    <div className="skeleton-line" />
+                    <div className="skeleton-line medium" />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className={`aqi-score ${status.tone}`}>
+                    <span>{air.aqi ?? '--'}</span>
+                    <small>US AQI</small>
+                  </div>
+                  <div className="aqi-description">
+                    <span className={`status-pill ${status.tone}`}>
+                      {status.label}
+                    </span>
+                    <p>{status.advice}</p>
+                  </div>
+                </>
+              )}
             </div>
             <div className="scale">
               <span className="scale-good" /><span className="scale-moderate" /><span className="scale-sensitive" />
@@ -1916,9 +2045,14 @@ function App() {
               </>
             ) : (
               <div className="chart-empty">
-                {loading
-                  ? (language === 'hi' ? 'पूर्वानुमान लोड हो रहा है...' : 'Loading hourly forecast...')
-                  : (language === 'hi' ? 'इस स्थान के लिए प्रति घंटा पूर्वानुमान उपलब्ध नहीं है।' : 'Hourly forecast is currently unavailable.')}
+                {loading ? (
+                  <div className="forecast-skeleton" aria-busy="true">
+                    <div className="skeleton-chart" />
+                    <span>{language === 'hi' ? 'पूर्वानुमान लोड हो रहा है...' : 'Loading hourly forecast...'}</span>
+                  </div>
+                ) : (
+                  language === 'hi' ? 'इस स्थान के लिए प्रति घंटा पूर्वानुमान उपलब्ध नहीं है।' : 'Hourly forecast is currently unavailable.'
+                )}
               </div>
             )}
           </article>
@@ -1927,9 +2061,16 @@ function App() {
         {(cpcb || cpcbLoading) && (
           <section className={`card cpcb-card ${cpcb?.available ? 'available' : 'unavailable'} ${tourOpen && tourStep === 1 ? 'tour-highlight' : ''}`} aria-label={language === 'hi' ? 'आधिकारिक CPCB स्टेशन डेटा' : 'Official CPCB station observation'}>
             {cpcbLoading && !cpcb ? (
-              <p className="cpcb-fallback-line">
-                {language === 'hi' ? 'नज़दीकी आधिकारिक CPCB स्टेशन जांचा जा रहा है...' : 'Checking nearby official CPCB station...'}
-              </p>
+              <div className="cpcb-loading-wrap" aria-busy="true">
+                <p className="cpcb-fallback-line">
+                  {language === 'hi' ? 'नज़दीकी आधिकारिक CPCB स्टेशन जांचा जा रहा है...' : 'Checking nearby official CPCB station...'}
+                </p>
+                <div className="cpcb-skeleton-row" aria-hidden="true">
+                  <span className="skeleton-chip" />
+                  <span className="skeleton-chip" />
+                  <span className="skeleton-chip" />
+                </div>
+              </div>
             ) : cpcb?.available ? (
               <>
                 <div className="cpcb-head">
@@ -2021,8 +2162,14 @@ function App() {
                     </button>
                   </div>
                   <div className="pollutant-value-row">
-                    <strong>{value ?? '--'}</strong>
-                    <small> {unit}</small>
+                    {loading && value === null ? (
+                      <span className="skeleton-pill" aria-hidden="true" />
+                    ) : (
+                      <>
+                        <strong>{value ?? '--'}</strong>
+                        <small> {unit}</small>
+                      </>
+                    )}
                   </div>
                 </div>
                 <span className={`level ${severity.tone}`}>{severity.label}</span>
