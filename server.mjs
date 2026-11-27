@@ -1,0 +1,124 @@
+import dotenv from 'dotenv'
+import express from 'express'
+import { processAssistantRequest } from './assistantEngine.mjs'
+import { fetchCpcbStation } from './cpcbEngine.mjs'
+
+dotenv.config({ path: '.env' })
+dotenv.config({ path: '.env.local', override: true })
+
+const app = express()
+app.use(express.json({ limit: '30kb' }))
+
+const RATE_LIMIT_WINDOW_MS = 60_000
+const ASSISTANT_MAX_PER_WINDOW = 20
+const CPCB_MAX_PER_WINDOW = 60
+const MAX_RATE_LIMIT_KEYS = 1000
+
+/**
+ * Bounded in-memory fixed-window rate limiter.
+ * Suitable for a single backend instance; use a shared store or reverse-proxy
+ * rate limiter for multi-instance production deployments.
+ */
+function createRateLimiter({ windowMs, max }) {
+  const hits = new Map()
+  return (request, response, next) => {
+    const now = Date.now()
+    if (hits.size >= MAX_RATE_LIMIT_KEYS) {
+      for (const [key, entry] of hits) {
+        if (entry.resetAt <= now) hits.delete(key)
+      }
+      if (hits.size >= MAX_RATE_LIMIT_KEYS) {
+        const oldestKey = hits.keys().next().value
+        if (oldestKey !== undefined) hits.delete(oldestKey)
+      }
+    }
+    const clientKey = request.ip || request.socket?.remoteAddress || 'unknown'
+    const current = hits.get(clientKey)
+    if (!current || current.resetAt <= now) {
+      hits.set(clientKey, { count: 1, resetAt: now + windowMs })
+      return next()
+    }
+    current.count += 1
+    if (current.count > max) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((current.resetAt - now) / 1000))
+      response.set('Retry-After', String(retryAfterSeconds))
+      return response.status(429).json({
+        error: 'Too many requests. Please wait before trying again.',
+        errorCode: 'RATE_LIMITED',
+        retryAfterSeconds,
+      })
+    }
+    return next()
+  }
+}
+
+const assistantLimiter = createRateLimiter({ windowMs: RATE_LIMIT_WINDOW_MS, max: ASSISTANT_MAX_PER_WINDOW })
+const cpcbLimiter = createRateLimiter({ windowMs: RATE_LIMIT_WINDOW_MS, max: CPCB_MAX_PER_WINDOW })
+
+function getOpenRouterConfig() {
+  return {
+    apiKey: (process.env.OPENROUTER_API_KEY || '').trim(),
+    model: (process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash').trim() || 'google/gemini-2.5-flash',
+    fallbackModel: (process.env.OPENROUTER_FALLBACK_MODEL || '').trim(),
+    referer: (process.env.OPENROUTER_REFERER || 'http://localhost:5173').trim(),
+  }
+}
+
+app.get('/api/health', (_request, response) => {
+  const { apiKey, model, fallbackModel } = getOpenRouterConfig()
+  response.json({
+    status: 'ok',
+    provider: 'openrouter',
+    configured: Boolean(apiKey),
+    model,
+    fallbackModel: fallbackModel || null,
+    cpcbConfigured: Boolean((process.env.DATA_GOV_IN_API_KEY || '').trim()),
+  })
+})
+
+app.get('/api/cpcb', cpcbLimiter, async (request, response) => {
+  const rawLat = request.query?.lat
+  const rawLon = request.query?.lon
+  const hasRawCoords = rawLat !== undefined && rawLon !== undefined
+    && String(rawLat).trim() !== '' && String(rawLon).trim() !== ''
+  const lat = Number(rawLat)
+  const lon = Number(rawLon)
+  const city = String(request.query?.city || '').trim()
+  const country = String(request.query?.country || '').trim()
+
+  if (!hasRawCoords || !Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return response.status(400).json({ available: false, errorCode: 'INVALID_COORDS', reason: 'Valid lat (-90 to 90) and lon (-180 to 180) are required.' })
+  }
+
+  const cpcbKey = (process.env.DATA_GOV_IN_API_KEY || '').trim()
+  const result = await fetchCpcbStation({ lat, lon, city, country }, cpcbKey, fetch)
+  if (result.errorCode && result.errorCode !== 'OUTSIDE_INDIA' && result.errorCode !== 'NO_NEARBY_STATION') {
+    console.error(`[AirWise API] CPCB lookup fallback (${result.errorCode}): ${result.reason}`)
+  }
+  return response.json(result)
+})
+
+app.post('/api/assistant', assistantLimiter, async (request, response) => {
+  const config = getOpenRouterConfig()
+  const { status, payload } = await processAssistantRequest(request.body, config, fetch)
+  if (payload?.errorCode) {
+    console.error(`[AirWise API] Assistant fallback triggered: ${payload.errorCode} (${payload.fallbackReason || ''})`)
+  }
+  return response.status(status).json(payload)
+})
+
+app.use((err, _request, response, _next) => {
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return response.status(413).json({ error: 'Request payload too large.' })
+  }
+  if (err instanceof SyntaxError && err?.status === 400 && 'body' in err) {
+    return response.status(400).json({ error: 'Invalid JSON payload.' })
+  }
+  console.error('[AirWise API] Unexpected error:', err?.message || 'Unknown error')
+  return response.status(500).json({ error: 'Internal server error.' })
+})
+
+app.listen(3001, () => {
+  const { model, fallbackModel, apiKey } = getOpenRouterConfig()
+  console.log(`AirWise API listening on http://localhost:3001 (provider=openrouter, primary=${model}, fallback=${fallbackModel || 'none'}, configured=${Boolean(apiKey)})`)
+})
