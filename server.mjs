@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import dotenv from 'dotenv'
 import express from 'express'
 import { processAssistantRequest } from './assistantEngine.mjs'
@@ -5,6 +8,10 @@ import { fetchCpcbStation } from './cpcbEngine.mjs'
 
 dotenv.config({ path: '.env' })
 dotenv.config({ path: '.env.local', override: true })
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const distDir = path.join(__dirname, 'dist')
+const distIndexPath = path.join(distDir, 'index.html')
 
 const app = express()
 app.use(express.json({ limit: '30kb' }))
@@ -107,6 +114,17 @@ app.post('/api/assistant', assistantLimiter, async (request, response) => {
   return response.status(status).json(payload)
 })
 
+app.use('/api', (_request, response) => {
+  response.status(404).json({ error: 'API endpoint not found.' })
+})
+
+if (existsSync(distIndexPath)) {
+  app.use(express.static(distDir))
+  app.get(/^(?!\/api(?:\/|$)).*/, (_request, response) => {
+    response.sendFile(distIndexPath)
+  })
+}
+
 app.use((err, _request, response, _next) => {
   if (err?.type === 'entity.too.large' || err?.status === 413) {
     return response.status(413).json({ error: 'Request payload too large.' })
@@ -118,7 +136,10 @@ app.use((err, _request, response, _next) => {
   return response.status(500).json({ error: 'Internal server error.' })
 })
 
-app.listen(3001, () => {
+const port = Number(process.env.PORT) || 3001
+const host = '0.0.0.0'
+
+app.listen(port, host, () => {
   const { model, fallbackModel, apiKey } = getOpenRouterConfig()
-  console.log(`AirWise API listening on http://localhost:3001 (provider=openrouter, primary=${model}, fallback=${fallbackModel || 'none'}, configured=${Boolean(apiKey)})`)
+  console.log(`AirWise API listening on http://${host}:${port} (provider=openrouter, primary=${model}, fallback=${fallbackModel || 'none'}, configured=${Boolean(apiKey)})`)
 })
