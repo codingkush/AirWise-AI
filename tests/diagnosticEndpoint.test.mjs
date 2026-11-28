@@ -86,6 +86,9 @@ describe('diagnostic CPCB network endpoint', () => {
       if (url === 'https://api.data.gov.in/') {
         return { status: 404, text: async () => 'Not Found' }
       }
+      if (url === 'https://example.com/' || url === 'https://www.google.com/') {
+        return { status: 200, text: async () => 'SECRET_BODY_DO_NOT_EXPOSE' }
+      }
       return {
         status: 400,
         text: async () => JSON.stringify({ status: 'error', message: 'Api key is missing' }),
@@ -122,6 +125,14 @@ describe('diagnostic CPCB network endpoint', () => {
     assert.equal(payload.resourceCheck.status, 400)
     assert.equal(payload.resourceCheck.summary, 'HTTP 400: Authorization required')
     assert.ok(!res.body.includes('Api key is missing'), 'Arbitrary upstream JSON text must never be echoed')
+
+    assert.equal(payload.exampleCheck.success, true)
+    assert.equal(payload.exampleCheck.status, 200)
+    assert.equal(typeof payload.exampleCheck.durationMs, 'number')
+    assert.equal(payload.googleCheck.success, true)
+    assert.equal(payload.googleCheck.status, 200)
+    assert.equal(typeof payload.googleCheck.durationMs, 'number')
+    assert.ok(!res.body.includes('SECRET_BODY_DO_NOT_EXPOSE'), 'Probe response bodies must never be returned')
     assert.ok(Date.parse(payload.timestamp))
   })
 
@@ -234,5 +245,62 @@ describe('diagnostic CPCB network endpoint', () => {
     assert.equal(payload.resourceCheck.status, null)
     assert.equal(payload.resourceCheck.error.category, 'timeout')
     assert.equal(payload.resourceCheck.error.name, 'AbortError')
+  })
+
+  it('reports independent example.com and google.com connectivity, connection refusal, and timeout errors', async () => {
+    const token = 'diag-token-external-probes-004'
+    const fakeDns = {
+      resolve4: async () => ['164.100.61.198'],
+      resolve6: async () => {
+        const err = new Error('queryAaaa ENODATA api.data.gov.in')
+        err.code = 'ENODATA'
+        throw err
+      },
+    }
+    const fakeFetch = async (url) => {
+      if (url === 'https://example.com/') {
+        const cause = new Error('connect ECONNREFUSED 93.184.216.34:443')
+        cause.code = 'ECONNREFUSED'
+        cause.syscall = 'connect'
+        cause.errno = -111
+        const err = new TypeError('fetch failed')
+        err.cause = cause
+        throw err
+      }
+      if (url === 'https://www.google.com/') {
+        const abortErr = new Error('The operation was aborted')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
+      return { status: 200 }
+    }
+
+    const app = createApp({
+      diagnosticToken: token,
+      diagnosticDns: fakeDns,
+      diagnosticFetch: fakeFetch,
+    })
+
+    const res = await dispatchExpress(app, {
+      url: '/api/diagnostics/cpcb-network',
+      headers: { 'x-airwise-diagnostic-token': token },
+    })
+
+    assert.equal(res.status, 200)
+    const payload = JSON.parse(res.body)
+    assert.equal(payload.hostCheck.success, true)
+    assert.equal(payload.resourceCheck.success, true)
+
+    assert.equal(payload.exampleCheck.success, false)
+    assert.equal(payload.exampleCheck.status, null)
+    assert.equal(payload.exampleCheck.error.category, 'connection_refused')
+    assert.equal(payload.exampleCheck.error.causeCode, 'ECONNREFUSED')
+    assert.equal(payload.exampleCheck.error.causeSyscall, 'connect')
+    assert.equal(payload.exampleCheck.error.causeErrno, -111)
+
+    assert.equal(payload.googleCheck.success, false)
+    assert.equal(payload.googleCheck.status, null)
+    assert.equal(payload.googleCheck.error.category, 'timeout')
+    assert.equal(payload.googleCheck.error.name, 'AbortError')
   })
 })

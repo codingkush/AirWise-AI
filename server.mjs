@@ -24,6 +24,8 @@ const DIAGNOSTIC_TIMEOUT_MS = 8000
 const CPCB_DIAGNOSTIC_HOST = 'api.data.gov.in'
 const CPCB_DIAGNOSTIC_HOST_URL = 'https://api.data.gov.in/'
 const CPCB_DIAGNOSTIC_RESOURCE_URL = 'https://api.data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69?format=json&limit=1'
+const DIAGNOSTIC_EXAMPLE_URL = 'https://example.com/'
+const DIAGNOSTIC_GOOGLE_URL = 'https://www.google.com/'
 const MAX_RATE_LIMIT_KEYS = 1000
 
 /**
@@ -257,17 +259,21 @@ export function createApp({
       return response.status(401).json({ error: 'Unauthorized.' })
     }
 
-    const [ipv4, ipv6, hostCheck, resourceCheck] = await Promise.all([
+    const [ipv4, ipv6, hostCheck, resourceCheck, exampleCheck, googleCheck] = await Promise.all([
       runDiagnosticDnsCheck((host) => diagnosticDns.resolve4(host), diagnosticDnsTimeoutMs),
       runDiagnosticDnsCheck((host) => diagnosticDns.resolve6(host), diagnosticDnsTimeoutMs),
       runDiagnosticHttpCheck(CPCB_DIAGNOSTIC_HOST_URL, diagnosticFetch),
       runDiagnosticHttpCheck(CPCB_DIAGNOSTIC_RESOURCE_URL, diagnosticFetch, { includeSummary: true }),
+      runDiagnosticHttpCheck(DIAGNOSTIC_EXAMPLE_URL, diagnosticFetch),
+      runDiagnosticHttpCheck(DIAGNOSTIC_GOOGLE_URL, diagnosticFetch),
     ])
 
     return response.json({
       dns: { ipv4, ipv6 },
       hostCheck,
       resourceCheck,
+      exampleCheck,
+      googleCheck,
       timestamp: new Date().toISOString(),
     })
   })
