@@ -36,102 +36,102 @@ export function getTransportModeComparison(modeId, distanceKm, air, language = '
   const safeDist = duration.safeDist
   const [minSpeed, maxSpeed] = mode.speedRangeKmh
   const speedAssumption = isHi
-    ? `औसत गति मान्यता: ~${minSpeed}–${maxSpeed} km/h${mode.accessMin > 0 ? ` + ~${mode.accessMin} मिनट प्रतीक्षा/पहुंच` : ''}`
-    : `Illustrative speed: ~${minSpeed}–${maxSpeed} km/h${mode.accessMin > 0 ? ` + ~${mode.accessMin} min access/wait` : ''}`
+    ? `मान्य गति ~${minSpeed}–${maxSpeed} km/h${mode.accessMin > 0 ? ` · +${mode.accessMin} मिनट प्रतीक्षा/पहुंच` : ''}`
+    : `Assumed ~${minSpeed}–${maxSpeed} km/h${mode.accessMin > 0 ? ` · +${mode.accessMin} min access/wait` : ''}`
   const highAqi = aqi !== null && aqi > 100
 
   const profiles = {
     car: {
       exposureEn: highAqi
-        ? 'Moderate-to-high if cabin draws outside traffic air; lower with recirculated AC'
-        : 'Lower roadside particle contact with closed windows',
+        ? 'Ventilation and time in congestion shape cabin air.'
+        : 'Cabin air varies with ventilation and traffic.',
       exposureHi: highAqi
-        ? 'बाहरी ट्रैफिक हवा अंदर आने पर मध्यम-से-अधिक; रीसर्कुलेशन AC से कम संभव'
-        : 'बंद खिड़कियों के साथ सड़क की धूल से कुछ बचाव',
-      trafficEn: 'Surrounded by exhaust in congestion; cabin recirculation helps limit fresh tailpipe intake.',
-      trafficHi: 'भीड़भाड़ में वाहन धुएं के बीच रहते हैं; रीसर्कुलेशन मोड ताज़ा धुआं कम कर सकता है।',
-      breathingEn: 'Resting breathing rate; no physical exertion.',
-      breathingHi: 'सामान्य विश्राम सांस दर; शारीरिक श्रम नहीं।',
-      prosConsEn: 'Weather-protected and flexible, but adds traffic emissions and fuel cost.',
-      prosConsHi: 'मौसम से बचाव और सुविधाजनक, लेकिन ट्रैफिक उत्सर्जन और ईंधन खर्च बढ़ता है।',
+        ? 'वेंटिलेशन और जाम में बिताया समय केबिन की हवा को प्रभावित करते हैं।'
+        : 'केबिन की हवा वेंटिलेशन और ट्रैफिक के अनुसार बदलती है।',
+      trafficEn: 'Congestion may slow the trip; cabin ventilation varies.',
+      trafficHi: 'जाम यात्रा धीमी कर सकता है; केबिन वेंटिलेशन अलग-अलग होता है।',
+      breathingEn: 'Resting; no physical exertion.',
+      breathingHi: 'विश्राम की अवस्था; शारीरिक श्रम नहीं।',
+      prosConsEn: 'Private, weather-protected travel; fuel costs and emissions are trade-offs.',
+      prosConsHi: 'निजी और मौसम से सुरक्षित यात्रा; ईंधन खर्च और उत्सर्जन इसके पहलू हैं।',
     },
     bus: {
       exposureEn: highAqi
-        ? 'Moderate; varies widely between AC closed-window buses and open-window buses'
-        : 'Moderate; depends on window ventilation and stop wait times',
+        ? 'Outdoor AQI, ventilation, route, and stops shape exposure.'
+        : 'Exposure varies with ventilation, route, and journey time.',
       exposureHi: highAqi
-        ? 'मध्यम; AC बंद-खिड़की और खुली-खिड़की बसों में काफी अंतर होता है'
-        : 'मध्यम; खिड़की वेंटिलेशन और स्टॉप प्रतीक्षा पर निर्भर',
-      trafficEn: 'Roadside stops expose riders to idling traffic; AC buses buffer better than open buses.',
-      trafficHi: 'बस स्टॉप पर ट्रैफिक धुएं का संपर्क रहता है; AC बसें खुली बसों से बेहतर बचाव देती हैं।',
-      breathingEn: 'Low breathing rate while seated; brief walking to/from stops.',
-      breathingHi: 'बैठने पर कम सांस दर; स्टॉप तक पैदल चलने में हल्की गतिविधि।',
-      prosConsEn: 'Lower per-person emissions and low cost, but slower in traffic.',
-      prosConsHi: 'कम प्रति-व्यक्ति उत्सर्जन और किफायती, लेकिन ट्रैफिक में समय अधिक लगता है।',
+        ? 'बाहरी AQI, वेंटिलेशन, मार्ग और स्टॉप संपर्क को प्रभावित करते हैं।'
+        : 'संपर्क वेंटिलेशन, मार्ग और यात्रा समय के अनुसार बदलता है।',
+      trafficEn: 'Traffic affects travel time and roadside waits.',
+      trafficHi: 'ट्रैफिक यात्रा समय और सड़क किनारे प्रतीक्षा को प्रभावित करता है।',
+      breathingEn: 'Mostly seated; short walks to stops.',
+      breathingHi: 'अधिकतर बैठे रहते हैं; स्टॉप तक थोड़ी पैदल चाल।',
+      prosConsEn: 'Shared travel can lower per-person costs and emissions; timing follows the route.',
+      prosConsHi: 'साझा यात्रा से प्रति व्यक्ति खर्च और उत्सर्जन कम हो सकते हैं; समय मार्ग पर निर्भर करता है।',
     },
     metro: {
       exposureEn: highAqi
-        ? 'Generally lower roadside traffic exposure than open road travel'
-        : 'Lower direct tailpipe exposure on separated tracks',
+        ? 'Station conditions and access walks matter alongside the rail journey.'
+        : 'Rail travel avoids road traffic; station and access conditions vary.',
       exposureHi: highAqi
-        ? 'खुली सड़क यात्रा की तुलना में सड़क-धुएं का संपर्क कम रहता है'
-        : 'अलग ट्रैक होने से सीधा वाहन धुआं कम रहता है',
-      trafficEn: 'Separated from road congestion; brief exposure occurs during station walks and platforms.',
-      trafficHi: 'सड़क जाम से अलग; स्टेशन तक पैदल चलने और प्लेटफॉर्म पर हल्का संपर्क रहता है।',
-      breathingEn: 'Mostly resting breathing rate, plus light walking at stations.',
-      breathingHi: 'मुख्यतः सामान्य सांस दर, स्टेशन पर हल्का पैदल चलना शामिल।',
-      prosConsEn: 'Predictable travel time and lower per-trip emissions, limited to station corridors.',
-      prosConsHi: 'अनुमानित समय और कम उत्सर्जन, लेकिन केवल मेट्रो रूट तक सीमित।',
+        ? 'रेल यात्रा के साथ स्टेशन की स्थिति और पैदल पहुंच भी मायने रखती है।'
+        : 'रेल यात्रा सड़क ट्रैफिक से बचाती है; स्टेशन और पहुंच की स्थितियाँ अलग होती हैं।',
+      trafficEn: 'No road congestion on the rail segment; station access takes time.',
+      trafficHi: 'रेल मार्ग पर सड़क जाम नहीं; स्टेशन तक पहुंचने में समय लगता है।',
+      breathingEn: 'Mostly seated; short station walks.',
+      breathingHi: 'अधिकतर बैठे रहते हैं; स्टेशन पर थोड़ी पैदल चाल।',
+      prosConsEn: 'Rail-based travel; stations and service schedules shape the trip.',
+      prosConsHi: 'रेल आधारित यात्रा; स्टेशन और सेवा समय-सारणी यात्रा को तय करते हैं।',
     },
     motorbike: {
       exposureEn: highAqi
-        ? 'High roadside exposure potential in heavy traffic'
-        : 'Direct ambient air contact along road corridors',
+        ? 'Route and journey time shape roadside exposure.'
+        : 'Open-air travel; traffic and route shape exposure.',
       exposureHi: highAqi
-        ? 'भारी ट्रैफिक में सड़क-प्रदूषण का अधिक संपर्क संभव'
-        : 'सड़क के साथ बाहरी हवा का सीधा संपर्क',
-      trafficEn: 'Close proximity to tailpipes at signals and slow-moving lanes.',
-      trafficHi: 'सिग्नल और धीमे ट्रैफिक में वाहन के धुएं के बहुत करीब संपर्क।',
-      breathingEn: 'Low-to-light breathing rate; wind and speed still push ambient particles past face.',
-      breathingHi: 'कम-से-हल्की सांस दर, लेकिन खुली हवा में कण सीधे चेहरे तक पहुंचते हैं।',
-      prosConsEn: 'Fast door-to-door and easy parking, but minimal physical barrier from dust and exhaust.',
-      prosConsHi: 'तेज़ और पार्किंग आसान, लेकिन धूल और धुएं से बचाव बहुत कम।',
+        ? 'मार्ग और यात्रा समय सड़क किनारे के संपर्क को प्रभावित करते हैं।'
+        : 'खुली हवा में यात्रा; ट्रैफिक और मार्ग संपर्क को प्रभावित करते हैं।',
+      trafficEn: 'Road choice and traffic affect proximity to other vehicles.',
+      trafficHi: 'रास्ते का चुनाव और ट्रैफिक अन्य वाहनों से दूरी को प्रभावित करते हैं।',
+      breathingEn: 'Light effort; open-air ride.',
+      breathingHi: 'हल्का श्रम; खुली हवा में यात्रा।',
+      prosConsEn: 'Flexible door-to-door travel with easy parking; an open-air ride.',
+      prosConsHi: 'आसान पार्किंग के साथ लचीली, सीधे गंतव्य तक यात्रा; खुली हवा में सफर।',
     },
     cycling: {
       exposureEn: highAqi
-        ? 'Higher total inhaled volume on high-AQI or busy roads due to faster breathing'
-        : 'Low personal emissions; roadside exposure depends heavily on route choice',
+        ? 'Route, traffic, and effort matter at higher AQI.'
+        : 'Route and trip time shape exposure; effort raises breathing rate.',
       exposureHi: highAqi
-        ? 'तेज़ सांस के कारण उच्च AQI या व्यस्त सड़कों पर अधिक हवा भीतर जा सकती है'
-        : 'शून्य वाहन उत्सर्जन; सड़क का संपर्क चुने गए मार्ग पर निर्भर',
-      trafficEn: 'Avoid main arterial roads; side streets or greenways substantially reduce tailpipe proximity.',
-      trafficHi: 'मुख्य व्यस्त सड़कों से बचें; शांत गलियों या पार्क मार्ग से धुआं काफी घटता है।',
-      breathingEn: 'Elevated breathing rate increases air volume inhaled per minute.',
-      breathingHi: 'बढ़ी हुई सांस दर से प्रति मिनट अधिक हवा भीतर जाती है।',
+        ? 'अधिक AQI पर मार्ग, ट्रैफिक और श्रम मायने रखते हैं।'
+        : 'मार्ग और यात्रा समय संपर्क तय करते हैं; श्रम से सांस की गति बढ़ती है।',
+      trafficEn: 'Quieter routes mean less time beside busy traffic.',
+      trafficHi: 'शांत रास्तों पर व्यस्त ट्रैफिक के पास कम समय बितता है।',
+      breathingEn: 'Effort increases air inhaled per minute.',
+      breathingHi: 'श्रम से प्रति मिनट सांस में ली जाने वाली हवा बढ़ती है।',
       prosConsEn: safeDist <= 8
-        ? 'Zero tailpipe emissions and healthy activity for short-to-medium trips; choose quieter lanes on poor-AQI days.'
-        : 'Zero tailpipe emissions and healthy activity, but physically demanding over 8+ km distances on poor-AQI days.',
+        ? 'No tailpipe emissions; route choice shapes the ride.'
+        : 'No tailpipe emissions; longer rides take more time and effort.',
       prosConsHi: safeDist <= 8
-        ? 'छोटी-से-मध्यम दूरी के लिए शून्य उत्सर्जन और स्वास्थ्य लाभ; खराब AQI दिनों में शांत रास्ते चुनें।'
-        : 'शून्य उत्सर्जन और स्वास्थ्य लाभ, लेकिन खराब AQI दिनों में 8+ km दूरी कठिन हो सकती है।',
+        ? 'वाहन से उत्सर्जन नहीं; रास्ते का चुनाव यात्रा को प्रभावित करता है।'
+        : 'वाहन से उत्सर्जन नहीं; लंबी यात्रा में समय और श्रम अधिक लगता है।',
     },
     walking: {
       exposureEn: highAqi
-        ? 'Longer duration beside busy roads increases cumulative exposure on high-AQI days'
-        : 'Low-impact travel; cleanest when routed away from heavy traffic',
+        ? 'Route and time near traffic matter at higher AQI.'
+        : 'Route and time near traffic shape exposure.',
       exposureHi: highAqi
-        ? 'व्यस्त सड़कों के पास अधिक समय लगने से खराब AQI दिनों में कुल संपर्क बढ़ सकता है'
-        : 'कम-तीव्रता यात्रा; शांत रास्तों पर सबसे बेहतर',
-      trafficEn: 'Sidewalks beside main roads face brake/exhaust dust; inner lanes reduce exposure.',
-      trafficHi: 'मुख्य सड़क के फुटपाथ पर धूल/धुआं अधिक; अंदरूनी रास्ते बेहतर रहते हैं।',
-      breathingEn: 'Light-to-moderate breathing rate; longer trip duration at ~4.2–5.2 km/h.',
-      breathingHi: 'हल्की-से-मध्यम सांस दर; ~4.2–5.2 km/h पर समय अधिक लगता है।',
+        ? 'अधिक AQI पर मार्ग और ट्रैफिक के पास बिताया समय मायने रखता है।'
+        : 'मार्ग और ट्रैफिक के पास बिताया समय संपर्क को प्रभावित करता है।',
+      trafficEn: 'Main roads are busier; inner lanes may be quieter.',
+      trafficHi: 'मुख्य सड़कों पर ट्रैफिक अधिक; अंदरूनी गलियाँ शांत हो सकती हैं।',
+      breathingEn: 'Light-to-moderate effort; pace shapes journey time.',
+      breathingHi: 'हल्के से मध्यम श्रम; चाल से यात्रा का समय तय होता है।',
       prosConsEn: safeDist <= 4
-        ? `Zero emissions and zero cost; feasible for a ${safeDist} km walk along low-traffic lanes.`
-        : `Zero emissions and zero cost, but a ${safeDist} km walk takes long in heat or elevated pollution.`,
+        ? `No fare or tailpipe emissions; practical for ${safeDist} km trips.`
+        : `No fare or tailpipe emissions; ${safeDist} km takes more time.`,
       prosConsHi: safeDist <= 4
-        ? `शून्य उत्सर्जन और शून्य खर्च; शांत रास्तों पर ${safeDist} km पैदल चलना व्यावहारिक है।`
-        : `शून्य उत्सर्जन और शून्य खर्च, लेकिन गर्मी या अधिक प्रदूषण में ${safeDist} km पैदल चलना कठिन है।`,
+        ? `किराया या वाहन उत्सर्जन नहीं; ${safeDist} km की यात्रा के लिए व्यावहारिक।`
+        : `किराया या वाहन उत्सर्जन नहीं; ${safeDist} km में अधिक समय लगता है।`,
     },
   }
 
@@ -148,6 +148,20 @@ export function getTransportModeComparison(modeId, distanceKm, air, language = '
     breathing: isHi ? p.breathingHi : p.breathingEn,
     prosCons: isHi ? p.prosConsHi : p.prosConsEn,
   }
+}
+
+export function updateTransportModeSelection(modeA, modeB, column, selectedMode) {
+  if (column === 'a') {
+    return selectedMode === modeB
+      ? [selectedMode, modeA]
+      : [selectedMode, modeB]
+  }
+  if (column === 'b') {
+    return selectedMode === modeA
+      ? [modeB, selectedMode]
+      : [modeA, selectedMode]
+  }
+  throw new RangeError(`Unknown transport comparison column: ${column}`)
 }
 
 export function findCleanerForecastWindow(forecast, language = 'en') {

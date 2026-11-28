@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   ChevronDown,
@@ -44,7 +44,7 @@ import AtmosphericParticles from './components/AtmosphericParticles.jsx'
 import { buildAirwiseNotifications, markAllNotificationsAsRead, markNotificationAsRead } from './data/notifications'
 import { computeTourCardPosition, detectPairCardLayout } from './data/tourPositioning'
 import { getLocalDateKey, getMemberCompletion, normalizeProgressStore, toggleMemberAction } from './data/dailyProgress'
-import { EXERCISE_ACTIVITIES, TRANSPORT_MODES, getExerciseGuidance, getTransportModeComparison } from './data/smartChoice'
+import { EXERCISE_ACTIVITIES, TRANSPORT_MODES, getExerciseGuidance, getTransportModeComparison, updateTransportModeSelection } from './data/smartChoice'
 import {
   getGreetingMessage,
   deriveConversationTitle,
@@ -475,7 +475,12 @@ function App() {
   const [tourCardLayout, setTourCardLayout] = useState({ left: 12, top: null, placement: 'bottom-fallback' })
   const [tourPairArrangement, setTourPairArrangement] = useState('horizontal')
   const tourCardRef = useRef(null)
-  const [indoorInfoOpen, setIndoorInfoOpen] = useState({ assess: false, budget: false })
+  const [indoorInfoOpen, setIndoorInfoOpen] = useState(null)
+  const indoorInfoManuallyChosenRef = useRef(false)
+  const [isNarrowIndoorLayout, setIsNarrowIndoorLayout] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 720px)').matches
+  ))
+  const indoorUtilityGridRef = useRef(null)
   const tourSnapshotRef = useRef({ assistantOpen: false, recentDrawerOpen: false, profileMenuOpen: false })
   const [tourDismissed, setTourDismissed] = useState(() => {
     try {
@@ -505,6 +510,45 @@ function App() {
       return normalizeProgressStore(null, getLocalDateKey())
     }
   })
+
+  useLayoutEffect(() => {
+    const grid = indoorUtilityGridRef.current
+    if (!grid) return undefined
+
+    let currentLayout = null
+    const syncIndoorAccordionToLayout = () => {
+      const indoorCard = grid.querySelector('.indoor-coach-card')
+      const decisionCard = grid.querySelector('.decision-card')
+      if (!indoorCard || !decisionCard) return
+
+      const indoorRect = indoorCard.getBoundingClientRect()
+      const decisionRect = decisionCard.getBoundingClientRect()
+      const separatedHorizontally = indoorRect.right <= decisionRect.left || decisionRect.right <= indoorRect.left
+      const overlapsVertically = indoorRect.bottom > decisionRect.top && decisionRect.bottom > indoorRect.top
+      const nextLayout = separatedHorizontally && overlapsVertically ? 'side-by-side' : 'stacked'
+      setIsNarrowIndoorLayout(window.matchMedia('(max-width: 720px)').matches)
+      if (nextLayout === currentLayout) return
+
+      currentLayout = nextLayout
+      if (nextLayout === 'stacked') {
+        setIndoorInfoOpen(null)
+      } else if (!indoorInfoManuallyChosenRef.current) {
+        setIndoorInfoOpen('assess')
+      }
+    }
+
+    syncIndoorAccordionToLayout()
+    const resizeObserver = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(syncIndoorAccordionToLayout)
+    if (resizeObserver) resizeObserver.observe(grid)
+    window.addEventListener('resize', syncIndoorAccordionToLayout)
+
+    return () => {
+      if (resizeObserver) resizeObserver.disconnect()
+      window.removeEventListener('resize', syncIndoorAccordionToLayout)
+    }
+  }, [])
 
   useEffect(() => {
     localStorage.setItem('airwise-member-progress', JSON.stringify(memberProgress))
@@ -1742,6 +1786,132 @@ function App() {
       })
     : null
 
+  const assessInfoToggle = (
+    <button
+      key="toggle"
+      type="button"
+      id="indoor-info-assess-trigger"
+      className="coach-what-trigger"
+      aria-label={language === 'hi' ? 'इसमें क्या मिलेगा? सटीक घर का आकलन' : 'What will I get? Assess my home'}
+      aria-expanded={indoorInfoOpen === 'assess'}
+      aria-controls="indoor-info-assess"
+      onClick={() => {
+        indoorInfoManuallyChosenRef.current = true
+        setIndoorInfoOpen((current) => current === 'assess' ? null : 'assess')
+      }}
+    >
+      <span>{language === 'hi' ? 'इसमें क्या मिलेगा?' : 'What will I get?'}</span>
+      <ChevronRight size={13} className={indoorInfoOpen === 'assess' ? 'rotated' : ''} aria-hidden="true" />
+    </button>
+  )
+  const assessInfoPanel = (
+    <div
+      key="panel"
+      id="indoor-info-assess"
+      className={`coach-what-panel ${indoorInfoOpen === 'assess' ? 'open' : ''}`}
+      role="region"
+      aria-labelledby="indoor-info-assess-trigger"
+      aria-hidden={indoorInfoOpen !== 'assess'}
+    >
+      <div className="coach-what-panel-inner">
+        <div className="coach-what-body">
+          <p>
+            {language === 'hi'
+              ? 'कमरे, वेंटिलेशन, खाना पकाने का ईंधन, एग्जॉस्ट, प्यूरीफायर और धुएं के 6 छोटे सवालों के जवाब देकर अपने घर के लिए सहेजी गई सलाह पाएं।'
+              : 'Answer 6 quick questions on rooms, ventilation, cooking fuel, exhaust, purifier, and smoke sources to get tailored indoor steps saved in this browser.'}
+          </p>
+          <p className="coach-how-to-start">
+            <strong>{language === 'hi' ? 'कैसे शुरू करें:' : 'How to start:'}</strong>{' '}
+            {language === 'hi'
+              ? 'अपना आकलन शुरू करने के लिए नीचे "सटीक घर का आकलन" बटन पर क्लिक करें।'
+              : 'Click the "Assess my home" button below to begin your assessment.'}
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+  const assessAction = (
+    <button
+      key="action"
+      type="button"
+      className="coach-option-btn"
+      onClick={() => setHomeAssessmentOpen(true)}
+    >
+      <strong>{language === 'hi' ? 'सटीक घर का आकलन' : 'Assess my home'}</strong>
+      <small>
+        {homeAssessment.completed
+          ? (language === 'hi' ? `${homeAssessment.rooms} · आकलन सहेजा गया` : `${homeAssessment.rooms} · Assessment saved`)
+          : (language === 'hi' ? 'कमरे, खाना और वेंटिलेशन' : 'Rooms, cooking and ventilation')}
+      </small>
+    </button>
+  )
+  const assessOptionElements = isNarrowIndoorLayout
+    ? [assessInfoToggle, assessInfoPanel, assessAction]
+    : [assessAction, assessInfoToggle, assessInfoPanel]
+
+  const budgetInfoToggle = (
+    <button
+      key="toggle"
+      type="button"
+      id="indoor-info-budget-trigger"
+      className="coach-what-trigger"
+      aria-label={language === 'hi' ? 'इसमें क्या मिलेगा? कम बजट विकल्प' : 'What will I get? Low-budget options'}
+      aria-expanded={indoorInfoOpen === 'budget'}
+      aria-controls="indoor-info-budget"
+      onClick={() => {
+        indoorInfoManuallyChosenRef.current = true
+        setIndoorInfoOpen((current) => current === 'budget' ? null : 'budget')
+      }}
+    >
+      <span>{language === 'hi' ? 'इसमें क्या मिलेगा?' : 'What will I get?'}</span>
+      <ChevronRight size={13} className={indoorInfoOpen === 'budget' ? 'rotated' : ''} aria-hidden="true" />
+    </button>
+  )
+  const budgetInfoPanel = (
+    <div
+      key="panel"
+      id="indoor-info-budget"
+      className={`coach-what-panel ${indoorInfoOpen === 'budget' ? 'open' : ''}`}
+      role="region"
+      aria-labelledby="indoor-info-budget-trigger"
+      aria-hidden={indoorInfoOpen !== 'budget'}
+    >
+      <div className="coach-what-panel-inner">
+        <div className="coach-what-body">
+          <p>
+            {language === 'hi'
+              ? 'बिना प्यूरीफायर के मुफ्त व कम-खर्च उपाय देखें, "सभी / बाकी / सहेजे गए" से फ़िल्टर करें, और पूरे किए गए कदम ट्रैक करें।'
+              : 'Browse practical zero- and low-cost steps (no purifier needed) with cost/priority badges, filter by All, To do, or Saved, and track actions you complete.'}
+          </p>
+          <p className="coach-how-to-start">
+            <strong>{language === 'hi' ? 'कैसे शुरू करें:' : 'How to start:'}</strong>{' '}
+            {language === 'hi'
+              ? 'किफायती उपाय देखने के लिए नीचे "कम बजट विकल्प" बटन पर क्लिक करें।'
+              : 'Click the "Low-budget options" button below to explore affordable actions.'}
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+  const budgetAction = (
+    <button
+      key="action"
+      type="button"
+      className="coach-option-btn"
+      onClick={() => setLowBudgetOpen(true)}
+    >
+      <strong>{language === 'hi' ? 'कम बजट विकल्प' : 'Low-budget options'}</strong>
+      <small>
+        {language === 'hi'
+          ? 'घर की हवा सुधारने के किफायती तरीके'
+          : 'Affordable ways without a purifier'}
+      </small>
+    </button>
+  )
+  const budgetOptionElements = isNarrowIndoorLayout
+    ? [budgetInfoToggle, budgetInfoPanel, budgetAction]
+    : [budgetAction, budgetInfoToggle, budgetInfoPanel]
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -2751,7 +2921,7 @@ function App() {
         </section>
       </div>
 
-      <section className="utility-grid">
+      <section className="utility-grid" ref={indoorUtilityGridRef}>
         <article className={`card indoor-coach-card ${tourOpen && (tourStep === 3 || tourStep === 4) ? 'tour-highlight' : ''}`}>
           <div className="card-heading">
             <div>
@@ -2760,85 +2930,15 @@ function App() {
             </div>
             <House size={18} />
           </div>
-          <div className="coach-options">
-            <div className={`coach-option-card ${tourOpen && tourStep === 3 ? 'tour-highlight-sub' : ''}`}>
-              <button
-                type="button"
-                className="coach-what-trigger"
-                aria-expanded={indoorInfoOpen.assess}
-                aria-controls="indoor-info-assess"
-                onClick={() => setIndoorInfoOpen((old) => ({ ...old, assess: !old.assess }))}
-              >
-                <span>{language === 'hi' ? 'इसमें क्या मिलेगा?' : 'What will I get?'}</span>
-                <ChevronRight size={13} className={indoorInfoOpen.assess ? 'rotated' : ''} aria-hidden="true" />
-              </button>
-              {indoorInfoOpen.assess && (
-                <div id="indoor-info-assess" className="coach-what-body">
-                  <p>
-                    {language === 'hi'
-                      ? 'कमरे, वेंटिलेशन, खाना पकाने का ईंधन, एग्जॉस्ट, प्यूरीफायर और धुएं के 6 छोटे सवालों के जवाब देकर अपने घर के लिए सहेजी गई सलाह पाएं।'
-                      : 'Answer 6 quick questions on rooms, ventilation, cooking fuel, exhaust, purifier, and smoke sources to get tailored indoor steps saved in this browser.'}
-                  </p>
-                  <p className="coach-how-to-start">
-                    <strong>{language === 'hi' ? 'कैसे शुरू करें:' : 'How to start:'}</strong>{' '}
-                    {language === 'hi'
-                      ? 'अपना आकलन शुरू करने के लिए नीचे "सटीक घर का आकलन" बटन पर क्लिक करें।'
-                      : 'Click the "Assess my home" button below to begin your assessment.'}
-                  </p>
-                </div>
-              )}
-              <button
-                type="button"
-                className="coach-option-btn"
-                onClick={() => setHomeAssessmentOpen(true)}
-              >
-                <strong>{language === 'hi' ? 'सटीक घर का आकलन' : 'Assess my home'}</strong>
-                <small>
-                  {homeAssessment.completed
-                    ? (language === 'hi' ? `${homeAssessment.rooms} · आकलन सहेजा गया` : `${homeAssessment.rooms} · Assessment saved`)
-                    : (language === 'hi' ? 'कमरे, खाना और वेंटिलेशन' : 'Rooms, cooking and ventilation')}
-                </small>
-              </button>
-            </div>
+          <div className="coach-card-body">
+            <div className="coach-options">
+              <div className={`coach-option-card ${tourOpen && tourStep === 3 ? 'tour-highlight-sub' : ''}`}>
+                {assessOptionElements}
+              </div>
 
-            <div className={`coach-option-card ${tourOpen && tourStep === 4 ? 'tour-highlight-sub' : ''}`}>
-              <button
-                type="button"
-                className="coach-what-trigger"
-                aria-expanded={indoorInfoOpen.budget}
-                aria-controls="indoor-info-budget"
-                onClick={() => setIndoorInfoOpen((old) => ({ ...old, budget: !old.budget }))}
-              >
-                <span>{language === 'hi' ? 'इसमें क्या मिलेगा?' : 'What will I get?'}</span>
-                <ChevronRight size={13} className={indoorInfoOpen.budget ? 'rotated' : ''} aria-hidden="true" />
-              </button>
-              {indoorInfoOpen.budget && (
-                <div id="indoor-info-budget" className="coach-what-body">
-                  <p>
-                    {language === 'hi'
-                      ? 'बिना प्यूरीफायर के मुफ्त व कम-खर्च उपाय देखें, "सभी / बाकी / सहेजे गए" से फ़िल्टर करें, और पूरे किए गए कदम ट्रैक करें।'
-                      : 'Browse practical zero- and low-cost steps (no purifier needed) with cost/priority badges, filter by All, To do, or Saved, and track actions you complete.'}
-                  </p>
-                  <p className="coach-how-to-start">
-                    <strong>{language === 'hi' ? 'कैसे शुरू करें:' : 'How to start:'}</strong>{' '}
-                    {language === 'hi'
-                      ? 'किफायती उपाय देखने के लिए नीचे "कम बजट विकल्प" बटन पर क्लिक करें।'
-                      : 'Click the "Low-budget options" button below to explore affordable actions.'}
-                  </p>
-                </div>
-              )}
-              <button
-                type="button"
-                className="coach-option-btn"
-                onClick={() => setLowBudgetOpen(true)}
-              >
-                <strong>{language === 'hi' ? 'कम बजट विकल्प' : 'Low-budget options'}</strong>
-                <small>
-                  {language === 'hi'
-                    ? 'घर की हवा सुधारने के किफायती तरीके'
-                    : 'Affordable ways without a purifier'}
-                </small>
-              </button>
+              <div className={`coach-option-card ${tourOpen && tourStep === 4 ? 'tour-highlight-sub' : ''}`}>
+                {budgetOptionElements}
+              </div>
             </div>
           </div>
           <div className="indoor-guidance">
@@ -2854,8 +2954,8 @@ function App() {
               <p className="location">
                 {decisionChoice === 'metro'
                   ? (language === 'hi'
-                      ? `अनुमानित तुलना · ${transportDistanceKm} km यात्रा (लाइव ट्रैफिक माप नहीं)`
-                      : `Illustrative comparison · ${transportDistanceKm} km journey (not live traffic)`)
+                      ? `उदाहरणात्मक अनुमान · ${transportDistanceKm} km यात्रा (लाइव ट्रैफिक या ट्रांज़िट पूर्वानुमान नहीं)`
+                      : `Illustrative estimates · ${transportDistanceKm} km journey (not live traffic or transit predictions)`)
                   : (language === 'hi'
                       ? 'वायु-गुणवत्ता आधारित व्यायाम मार्गदर्शन'
                       : 'Air-quality-aware exercise guidance')}
@@ -2873,18 +2973,46 @@ function App() {
           {decisionChoice === 'metro' ? (() => {
             const leftMode = getTransportModeComparison(transportModeA, transportDistanceKm, air, language)
             const rightMode = getTransportModeComparison(transportModeB, transportDistanceKm, air, language)
+            const comparisonColumns = [
+              { key: 'mode-a', mode: leftMode },
+              { key: 'mode-b', mode: rightMode },
+            ]
             const modeOptions = TRANSPORT_MODES.map((m) => ({
               value: m.id,
               label: language === 'hi' ? m.labelHi : m.labelEn,
             }))
+            const comparisonRows = [
+              {
+                id: 'traffic',
+                label: language === 'hi' ? 'ट्रैफिक संपर्क' : 'Traffic exposure',
+                left: leftMode.traffic,
+                right: rightMode.traffic,
+              },
+              {
+                id: 'breathing',
+                label: language === 'hi' ? 'सांस की तीव्रता' : 'Breathing intensity',
+                left: leftMode.breathing,
+                right: rightMode.breathing,
+              },
+              {
+                id: 'tradeoff',
+                label: language === 'hi' ? 'मुख्य समझौता' : 'Main trade-off',
+                left: leftMode.prosCons,
+                right: rightMode.prosCons,
+              },
+            ]
             return (
-              <div className="decision-transport-wrap">
+              <div className="decision-transport-wrap decision-content-enter" key="transport">
                 <div className="decision-controls">
                   <div className="decision-select-field">
                     <small>{language === 'hi' ? 'विकल्प A' : 'Mode A'}</small>
                     <CustomSelect
                       value={transportModeA}
-                      onChange={setTransportModeA}
+                      onChange={(mode) => {
+                        const [nextModeA, nextModeB] = updateTransportModeSelection(transportModeA, transportModeB, 'a', mode)
+                        setTransportModeA(nextModeA)
+                        setTransportModeB(nextModeB)
+                      }}
                       options={modeOptions}
                       ariaLabel={language === 'hi' ? 'पहला यात्रा साधन चुनें' : 'Select first transport mode'}
                     />
@@ -2893,7 +3021,11 @@ function App() {
                     <small>{language === 'hi' ? 'विकल्प B' : 'Mode B'}</small>
                     <CustomSelect
                       value={transportModeB}
-                      onChange={setTransportModeB}
+                      onChange={(mode) => {
+                        const [nextModeA, nextModeB] = updateTransportModeSelection(transportModeA, transportModeB, 'b', mode)
+                        setTransportModeA(nextModeA)
+                        setTransportModeB(nextModeB)
+                      }}
                       options={modeOptions}
                       ariaLabel={language === 'hi' ? 'दूसरा यात्रा साधन चुनें' : 'Select second transport mode'}
                     />
@@ -2925,27 +3057,60 @@ function App() {
                     </div>
                   </div>
                 </div>
-                <div className="decision-grid">
-                  {[leftMode, rightMode].map((mode, idx) => (
-                    <div key={`${mode.id}-${idx}`}>
-                      <div className="decision-head">
-                        <strong>{mode.label}</strong>
-                        <span className="decision-time-pill">{mode.travelTime}</span>
-                      </div>
-                      <small className="decision-speed-note">{mode.speedAssumption}</small>
-                      <ul className="decision-metrics">
-                        <li><span>{language === 'hi' ? 'संपर्क:' : 'Exposure:'}</span> {mode.exposure}</li>
-                        <li><span>{language === 'hi' ? 'ट्रैफिक:' : 'Traffic:'}</span> {mode.traffic}</li>
-                        <li><span>{language === 'hi' ? 'सांस दर:' : 'Breathing:'}</span> {mode.breathing}</li>
-                        <li><span>{language === 'hi' ? 'लाभ/सीमाएं:' : 'Trade-offs:'}</span> {mode.prosCons}</li>
-                      </ul>
-                    </div>
-                  ))}
+                <p className="decision-table-scroll-hint">
+                  {language === 'hi'
+                    ? 'पूरी तुलना देखने के लिए क्षैतिज रूप से स्क्रॉल करें।'
+                    : 'Swipe or scroll horizontally to see the full comparison.'}
+                </p>
+                <div
+                  className="decision-table-scroll"
+                  role="region"
+                  aria-label={language === 'hi' ? 'यात्रा साधनों की तुलना तालिका' : 'Transport comparison table'}
+                  tabIndex={0}
+                >
+                  <table
+                    className="decision-comparison-table"
+                    aria-label={language === 'hi' ? 'यात्रा साधनों की तुलना' : 'Transport mode comparison'}
+                  >
+                    <colgroup>
+                      <col className="decision-comparison-label-column" />
+                      <col />
+                      <col />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th scope="col">{language === 'hi' ? 'तुलना' : 'Compare'}</th>
+                        {comparisonColumns.map(({ key, mode }) => (
+                          <th key={key} scope="col">
+                            <div className="decision-comparison-mode">
+                              <div className="decision-comparison-heading">
+                                <span>{mode.label}</span>
+                                <strong className="decision-comparison-time">{mode.travelTime}</strong>
+                              </div>
+                              <small className="decision-speed-note">{mode.speedAssumption}</small>
+                              <small className="decision-exposure-summary">
+                                <span>{language === 'hi' ? 'संपर्क:' : 'Exposure:'}</span> {mode.exposure}
+                              </small>
+                            </div>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {comparisonRows.map((row) => (
+                        <tr key={row.id}>
+                          <th scope="row">{row.label}</th>
+                          <td>{row.left}</td>
+                          <td>{row.right}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
                 <p className="decision-meta-note">
                   {language === 'hi'
-                    ? `अनुमानित मार्गदर्शन (Open-Meteo CAMS AQI ${air.aqi ?? '--'}${cpcb?.available ? ` · मापा गया CPCB: ${cpcb.station?.name}` : ''})। वास्तविक ट्रैफिक या वाहन उत्सर्जन नहीं मापा गया है; कोई एक विकल्प हर स्थिति में सबसे सुरक्षित नहीं होता।`
-                    : `Qualitative guidance with modelled Open-Meteo CAMS (AQI ${air.aqi ?? '--'}${cpcb?.available ? ` · measured CPCB: ${cpcb.station?.name}` : ''}). Not live traffic or emission measurements; no single mode is safest in every situation.`}
+                    ? `मॉडल-आधारित परिवेशी Open-Meteo CAMS AQI (${air.aqi ?? '--'}); यह व्यक्तिगत संपर्क का माप नहीं है। कोई परिवहन साधन हर स्थिति में सबसे सुरक्षित नहीं है।`
+                    : `Modelled ambient Open-Meteo CAMS AQI (${air.aqi ?? '--'}); this is not a measurement of personal exposure. No transport mode is universally safest.`}
                 </p>
               </div>
             )
@@ -2958,7 +3123,7 @@ function App() {
               language,
             })
             return (
-              <div className="decision-exercise-wrap">
+              <div className="decision-exercise-wrap decision-content-enter" key="exercise">
                 <div className="exercise-activity-pills" role="group" aria-label={language === 'hi' ? 'व्यायाम गतिविधि चुनें' : 'Select exercise activity'}>
                   {EXERCISE_ACTIVITIES.map((act) => (
                     <button
@@ -3046,8 +3211,10 @@ function App() {
                 <article key={topic.id} className={`aq101-item ${isOpen ? 'open' : ''}`}>
                   <button
                     type="button"
+                    id={`aq101-trigger-${topic.id}`}
                     className="aq101-trigger"
                     aria-expanded={isOpen}
+                    aria-controls={`aq101-panel-${topic.id}`}
                     onClick={() => setOpen101Topic((curr) => (curr === topic.id ? null : topic.id))}
                   >
                     <div>
@@ -3056,13 +3223,21 @@ function App() {
                     </div>
                     <ChevronDown size={16} className={isOpen ? 'rotated' : ''} />
                   </button>
-                  {isOpen && (
-                    <ul className="aq101-points">
-                      {topic.points.map((point, idx) => (
-                        <li key={idx}>{point}</li>
-                      ))}
-                    </ul>
-                  )}
+                  <div
+                    id={`aq101-panel-${topic.id}`}
+                    className={`aq101-panel ${isOpen ? 'open' : ''}`}
+                    role="region"
+                    aria-labelledby={`aq101-trigger-${topic.id}`}
+                    aria-hidden={!isOpen}
+                  >
+                    <div className="aq101-panel-inner">
+                      <ul className="aq101-points">
+                        {topic.points.map((point, idx) => (
+                          <li key={idx}>{point}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
                 </article>
               )
             })}
