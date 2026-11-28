@@ -1,170 +1,304 @@
-# AirWise AI
+<div align="center">
 
-**AirWise AI** is an urban air-pollution and winter-smog decision assistant built for **PromptWars Virtual Challenge 6**. It helps households answer a practical everyday question:
+<!-- Minimalist Atmospheric Banner Header -->
+<h1>AirWise AI</h1>
+<p><strong>Personalized, Scientifically Honest Air-Quality Intelligence &amp; Household Action Coach</strong></p>
 
-> **What should my family and I do right now to reduce exposure to air pollution?**
+<p>
+  Modelled global AQI forecasts, separate official CPCB station observations, household-aware action plans, low-budget indoor air guidance, and bilingual English / Hindi AI coaching — without fabricating metrics or hiding uncertainty.
+</p>
 
-AirWise AI combines **modelled air-quality estimates (Open-Meteo CAMS)**, **official measured ground-station observations (CPCB via data.gov.in)**, **household-specific daily action plans**, **indoor air-quality guidance**, and a **privacy-first bilingual AI assistant** (English, Hindi, and Hinglish).
+<p>
+  <a href="https://airwise-ai-r39n.onrender.com">
+    <img src="https://img.shields.io/badge/Live_Demo-Render-2F6F62?style=for-the-badge" alt="Live Demo on Render" />
+  </a>
+  <a href="https://github.com/codingkush/AirWise-AI">
+    <img src="https://img.shields.io/badge/GitHub-codingkush%2FAirWise--AI-1F2937?style=for-the-badge&logo=github" alt="GitHub Repository" />
+  </a>
+  <img src="https://img.shields.io/badge/React-19.3.1-3B82A6?style=for-the-badge&logo=react&logoColor=white" alt="React 19" />
+  <img src="https://img.shields.io/badge/Express-5.3.0-4B5563?style=for-the-badge&logo=express&logoColor=white" alt="Express 5" />
+  <img src="https://img.shields.io/badge/Node_Tests-27%2F27_Passing-2E7D32?style=for-the-badge" alt="27/27 Node Tests Passing" />
+  <img src="https://img.shields.io/badge/Bilingual-English_%7C_%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80-5A7D7C?style=for-the-badge" alt="Bilingual English and Hindi" />
+</p>
 
----
+<p>
+  <a href="https://airwise-ai-r39n.onrender.com">Live App</a> •
+  <a href="#-the-problem">The Problem</a> •
+  <a href="#-how-airwise-ai-helps">Key Capabilities</a> •
+  <a href="#-architecture--data-flow">Architecture</a> •
+  <a href="#-local-development">Local Setup</a> •
+  <a href="#-scientific-honesty--limitations">Scientific Integrity</a>
+</p>
 
-## Key Features
-
-- **Live / Modelled Air-Quality Dashboard:** Displays current US AQI, severity category, colour-coded scale, and 6 pollutant cards (`PM2.5`, `PM10`, `O₃`, `NO₂`, `CO`, `SO₂`) with educational info popovers.
-- **Interactive Open-Meteo CAMS Forecasts:** Hourly modelled US AQI trend chart with a readable Y-axis, `CURRENT AQI` vs `END OF FORECAST` comparison, trend indicator, keyboard/touch tooltips, and screen-reader summary.
-- **Official CPCB Station Observations (Separate Card):** Queries nearby official CAAQMS monitoring stations in India via `data.gov.in`, showing station name, distance, observation timestamp, stale status, and measured pollutant concentrations.
-- **Household Profiles & Personalized Action Plans:** Add, edit, and delete household members (`You`, `Mother`, `Child`, `Elderly parent`, or custom members) with tailored 3-step plans driven by role, daily routine, travel mode, outdoor activity level, indoor equipment (`HEPA purifier`, `Air conditioner`, `Window fan`, `No purifier`), and optional health sensitivities.
-- **Daily Progress Tracking:** Interactive action-completion checkboxes with percentage bar (`Your daily progress`), explicitly framed as personal action completion tracking rather than measured pollution reduction.
-- **Indoor Air Guidance & Smart Choice Comparison:** Interactive Home Air Assessment, low-budget indoor air improvements, and illustrative comparisons (`Metro vs motorbike`, `Outdoor vs indoor exercise`).
-- **Bilingual AI Assistant (English, Hindi & Hinglish):** Server-side OpenRouter proxy (`google/gemini-2.5-flash` primary with `google/gemini-2.5-flash-lite` fallback and local safety engine fallback), deterministic query normalization, and conversation history in `localStorage`.
-- **Privacy Controls & Opt-In Health Sharing:** Household data and health sensitivities stay local in the browser; health details are excluded from AI requests (including prior health-shared chat turns) unless explicitly opted in per member. Includes confirmation-gated local data resets.
-- **Evaluator Demo Mode:** One-click `"Try Evaluator Demo"` loads fictional sample household profiles in memory without modifying or overwriting saved user profiles.
-- **Optional 9-Step Guided Onboarding Tour:** Non-blocking, dismissible, and replayable from the Profile & Demo menu; AI assistant stays minimized by default for first-time users.
-- **Themes & Responsive Layout:** Light, Eye Comfort Dark (Soft Midnight Lavender), and System themes, verified down to `320px` mobile viewports.
-
----
-
-## Technology Stack
-
-- **Frontend:** React `19.3.1`, Vite `8.3.6`, `lucide-react` `1.78.0`, CSS custom properties
-- **Backend Proxy:** Node.js (ESM), Express `5.3.0`, `dotenv` `18.0.10`
-- **Dev & Linting:** `oxlint` `1.90.0`, `concurrently` `9.2.5`
-- **External APIs:**
-  - Open-Meteo Air Quality & Geocoding APIs (client-side modelled US AQI, pollutants, hourly forecast)
-  - `api.data.gov.in` resource `3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69` (server-side CPCB CAAQMS observations)
-  - OpenRouter Chat Completions API (server-side Gemini 2.5 Flash / Flash Lite proxy)
+</div>
 
 ---
 
-## Architecture & Data Flow
+## 🌫️ The Problem
+
+Most air-quality dashboards stop at a single city-wide number. In practice, that leaves households guessing:
+
+- **One number doesn't fit every person:** A healthy adult commuting by metro faces different risks than a child, an elderly parent, or someone with asthma.
+- **Modelled feeds and ground sensors get blurred together:** Many apps mix forecast grids with local monitoring stations without explaining what is modelled versus measured.
+- **Action advice often assumes expensive hardware:** Telling families to "buy a HEPA purifier" ignores renters and budget-conscious households who need practical ventilation, sealing, and timing habits.
+- **Language & jargon barriers:** Technical terms (`PM2.5`, `PM10`, `O₃`, `NO₂`, `CO`, `SO₂`, US AQI vs. station readings) often exclude everyday users, especially across bilingual English and Hindi households.
+
+---
+
+## ✨ How AirWise AI Helps
+
+AirWise AI translates live environmental data into calm, actionable, household-specific guidance while staying transparent about data provenance and scientific limits:
+
+- **Clear AQI & Pollutant Breakdown:** Displays Open-Meteo CAMS modelled **US AQI**, an interactive **hourly forecast SVG chart** with hover/focus tooltips, and six pollutant cards (`PM2.5`, `PM10`, `O₃`, `NO₂`, `CO`, `SO₂`) paired with a contextual *"What do these numbers mean?"* link to the built-in glossary.
+- **Separate Official CPCB Observations:** Queries India's `data.gov.in` CPCB feed via a dedicated backend route for stations within **50 km** of the selected coordinates, rendering measured observations separately—and handling upstream unavailability honestly without fabricating Indian NAQI values from snapshots.
+- **Household Member Profiles & Daily Action Plan:** Lets you switch between `You`, `Mother`, `Child`, `Elderly parent`, or custom household members, generating a **3-step Action Plan** accordion and a **0%–100% Daily Progress** tracker that resets automatically on each new local calendar day while preserving dated history.
+- **Practical Indoor Air Guidance (`Improve your indoor air`):**
+  - **Assess my home:** A 6-question home assessment tailored to ventilation, cooking smoke, dust exposure, and living setup (based on user inputs, not physical indoor sensors).
+  - **Low-budget options:** Actionable, zero-purifier steps with expandable *"What will I get?"* and *"How to start:"* instructions.
+- **Smart Choice Comparison:** Side-by-side decision support comparing any two of six transport modes (**Car**, **Bus**, **Metro**, **Motorbike**, **Cycling**, **Walking**) across a configurable distance, plus a separate **Outdoor vs. indoor exercise** guide covering five activities (**Walking**, **Running / jogging**, **Cycling**, **Indoor workouts**, **Yoga / stretching**) with forecast-based cleaner time windows.
+- **Bilingual AI Coach & Conversation History:** Powered server-side via OpenRouter (**Gemini 2.5 Flash** with automatic fallback to **Gemini 2.5 Flash Lite** and a local deterministic fallback engine), supporting **English**, **Hindi (`हिंदी`)**, and **Hinglish** query normalization, plus persistent **Recent conversations** and **View all** history.
+- **Accessible, Calm UI:** Features a sticky header, Light (warm mineral-stone `#f5f6f3`), **Eye Comfort Dark (`#22243A`)**, and System themes, a subtle hero-only `<AtmosphericParticles />` canvas (`prefers-reduced-motion` and `document.hidden` aware), a **9-step Guided Product Tour**, **Evaluator Demo Mode**, and confirmation-gated **Privacy & data** controls.
+
+---
+
+## 🎯 Target Users & Use Cases
+
+| Persona | Primary Need | How AirWise AI Supports Them |
+| :--- | :--- | :--- |
+| **Daily Commuters** | Decide when and how to travel on polluted days | Hourly forecast chart + 6-mode transport comparison + mask/route checklist |
+| **Parents & Caregivers** | Protect children and elderly family members | Dedicated `Child` and `Elderly parent` member cards with tailored exposure guidance |
+| **Budget-Conscious Households** | Lower indoor exposure without buying purifiers | 6-question *Assess my home* flow + *Low-budget options* with step-by-step guidance |
+| **Bilingual Households** | Read guidance comfortably in English or Hindi | Instant English / `हिंदी` UI switch + Hinglish-aware AI coach |
+| **Evaluators & Reviewers** | Inspect end-to-end flows quickly | Built-in **Evaluator Demo Mode**, **9-step Guided Tour**, and transparent provenance cards |
+
+---
+
+## 🧠 Feature Deep Dive
+
+### 1. Environmental Data & Education
+- **US AQI + Hourly Forecast:** Fetches Open-Meteo air-quality forecasts and plots hourly trends in an accessible custom SVG chart with interactive tooltips.
+- **Six Pollutant Cards:** Tracks `PM2.5`, `PM10`, `O₃`, `NO₂`, `CO`, and `SO₂`, linked directly to **Understanding your air-quality numbers** and **Air Quality 101 (Sections A–F)**.
+- **CPCB Ground Station Card:** Queries `/api/cpcb` to display the nearest `data.gov.in` station within 50 km as an independent, clearly labelled measured observation.
+
+### 2. Household Personalization & Decision Support
+- **Member Profiles (`localStorage`):** Switch household roles (`You`, `Mother`, `Child`, `Elderly parent`, or custom entries) to adapt the **3-step Action Plan** and daily progress bar (`0%–100%`).
+- **Smart Choice Comparison:** Evaluates practical daily trade-offs across six transport modes (*Car*, *Bus*, *Metro*, *Motorbike*, *Cycling*, *Walking*) and a separate *Outdoor vs. indoor exercise* guide against current AQI and forecast windows.
+- **Indoor Air Advisor:** Pairs a 6-question home assessment with no-purifier interventions, each featuring *"What will I get?"* and *"How to start:"* disclosures.
+
+### 3. AI Assistant, Safety & Resilience
+- **Opt-In Health Context Sharing:** Health sensitivity context is only shared with the AI assistant when explicitly enabled, with confirmation-gated reset/clear options in **Privacy & data**.
+- **Multi-Tier Fallback:** Calls OpenRouter (`google/gemini-2.5-flash`), falls back to `google/gemini-2.5-flash-lite`, and degrades cleanly to a deterministic local engine (`getLocalAnswer` in [`assistantEngine.mjs`](assistantEngine.mjs)) when API keys are absent or upstream calls fail.
+- **Error Resilience:** Top-level React [`ErrorBoundary`](src/components/ErrorBoundary.jsx) protects the UI from unexpected runtime errors.
+
+---
+
+## 🏗 Architecture & Data Flow
+
+AirWise AI uses a **React 19 + Vite** single-page frontend backed by a lightweight **Express 5** server (`server.mjs`) that proxies AI and CPCB requests so API keys never reach the browser.
+
+```mermaid
+flowchart LR
+    User["Browser UI (React 19 + Vite)"]
+    LS[("localStorage\nProfiles, History, Preferences")]
+    OpenMeteo["Open-Meteo CAMS API\n(Modelled US AQI & Hourly Forecast)"]
+    Express["Express 5 Backend (server.mjs)\ntrust proxy: 1 • Rate Limiter • Input Validation"]
+    CPCBEngine["cpcbEngine.mjs\n10m Cache • In-Flight Dedup • 50km Match"]
+    AssistantEngine["assistantEngine.mjs\nHinglish Normalization • Local Fallback"]
+    DataGov["data.gov.in CPCB Feed\n(Measured Station Observations)"]
+    OpenRouter["OpenRouter API\nGemini 2.5 Flash -> Flash Lite"]
+
+    User <--> LS
+    User -->|Client Forecast Fetch| OpenMeteo
+    User -->|GET /api/cpcb| Express
+    User -->|POST /api/assistant| Express
+    Express --> CPCBEngine --> DataGov
+    Express --> AssistantEngine
+    AssistantEngine -->|Primary / Fallback LLM| OpenRouter
+    AssistantEngine -.->|Offline / Quota Fallback| Express
+```
+
+### Repository Structure
 
 ```text
-Browser (React + Vite on :5173)
-  ├── Open-Meteo Geocoding & CAMS Air Quality API  ──▶ Modelled US AQI + Hourly Forecast
-  ├── localStorage (profiles, progress, chats, UI)  ──▶ Local Action Engine (actionEngine.js)
-  └── /api/* (Vite dev proxy -> Express on :3001)
-        ├── GET  /api/health     ──▶ Provider & API key readiness status
-        ├── GET  /api/cpcb       ──▶ cpcbEngine.mjs (10-min cache + in-flight dedup) ──▶ data.gov.in CPCB API
-        └── POST /api/assistant  ──▶ assistantEngine.mjs (normalizeUserQuery + JSON guard) ──▶ OpenRouter LLM
+promptwarrior/
+├── server.mjs                    # Express 5 server, rate limiting, static dist serving & API routes
+├── cpcbEngine.mjs                # CPCB station lookup (<=50 km), 10-min cache, in-flight deduplication
+├── assistantEngine.mjs           # Query normalization (incl. Hinglish), prompt guardrails & local fallback
+├── index.html                    # App shell entry point
+├── package.json                  # Dependencies & npm scripts
+├── .env.example                  # Environment variable template
+├── public/                       # Static icons (favicon.svg, icons.svg)
+├── src/
+│   ├── App.jsx                   # Main dashboard, sticky header, guided tour, AI drawer & theme state
+│   ├── App.css                   # Light (#f5f6f3) & Eye Comfort Dark (#22243A) styling
+│   ├── index.css                 # Base typography and design tokens
+│   ├── main.jsx                  # React 19 root mount with ErrorBoundary
+│   ├── components/
+│   │   ├── AtmosphericParticles.jsx  # Subtle hero-only canvas animation
+│   │   ├── CustomSelect.jsx          # Accessible custom dropdown control
+│   │   └── ErrorBoundary.jsx         # Top-level UI error boundary
+│   └── data/
+│       ├── actionEngine.js           # Household-aware 3-step action recommendations
+│       ├── airQualityEducation.js    # Pollutant glossary & Air Quality 101 (A-F)
+│       ├── chatHistory.js            # Conversation persistence helpers
+│       ├── dailyProgress.js          # Local-date daily progress reset & dated history
+│       ├── forecastHelpers.js        # Forecast parsing & chart data helpers
+│       ├── indoorAdvisor.js          # 6-question home assessment & low-budget indoor options
+│       ├── notifications.js          # Unread/read notification state & localStorage helpers
+│       ├── smartChoice.js            # 6-mode transport & 5-activity exercise comparisons
+│       └── tourPositioning.js        # Responsive bounding-rect guided-tour positioning
+└── tests/
+    ├── actionAndForecast.test.mjs    # Action engine & forecast helper tests
+    ├── assistantEngine.test.mjs      # Query normalization & local fallback tests
+    ├── cpcbEngine.test.mjs           # CPCB distance matching, caching & error handling tests
+    ├── dailyProgress.test.mjs        # Local-date reset & history preservation tests
+    ├── notifications.test.mjs        # Notification unread/read state tests
+    ├── rateLimitProxy.test.mjs       # Express trusted proxy & per-IP rate-limit bucket tests
+    ├── smartChoice.test.mjs          # Transport distance scaling & exercise guidance tests
+    └── tourPositioning.test.mjs      # Guided tour horizontal/vertical & viewport tests
 ```
 
 ---
 
-## Data Sources & Scientific Limitations
+## 🛠️ Tech Stack
 
-AirWise AI strictly separates **modelled estimates** from **measured ground observations**:
-
-1. **Open-Meteo CAMS (Modelled):** Current US AQI, hourly forecast trends, and dashboard pollutant cards are atmospheric model estimates (`US AQI (modelled) · Open-Meteo CAMS`). They are **not** direct ground-station measurements.
-2. **CPCB CAAQMS via `data.gov.in` (Measured):** Displayed in a separate `Official CPCB Station Observation (Measured)` card when a station is within 50 km in India.
-3. **No Official Indian National AQI from Snapshots:** Official Indian NAQI requires 16–24 hours of continuous hourly averaging history. Because the `data.gov.in` endpoint returns snapshot pollutant values (`min`, `max`, `avg`), AirWise AI **does not fabricate an Indian National AQI** from incomplete data.
-4. **No Indoor Air Sensors:** Indoor air guidance is based on user-entered home assessment and equipment choices, not live indoor sensor readings.
-5. **Action Completion ≠ Measured Reduction:** `Your daily progress` tracks whether you checked off recommended steps; it does not claim measured PM2.5 or emissions reductions.
-6. **Not Medical Advice:** Health sensitivity options and AI responses provide general exposure-reduction precautions only and are not a substitute for professional medical diagnosis or treatment.
+| Layer | Technology | Version / Purpose |
+| :--- | :--- | :--- |
+| **Frontend** | React, React DOM, Vite | `19.3.1` / `^8.3.6` — Fast SPA dashboard & custom SVG charts |
+| **Icons** | Lucide React | `^1.78.0` — Crisp, lightweight UI iconography |
+| **Backend** | Node.js, Express | `^5.3.0` — API proxy, rate limiting (`trust proxy: 1`), production static hosting |
+| **AI Provider** | OpenRouter | `google/gemini-2.5-flash` primary, `google/gemini-2.5-flash-lite` fallback |
+| **Air Quality Feeds** | Open-Meteo CAMS & `data.gov.in` | Modelled global AQI forecasts + official Indian CPCB station readings |
+| **Linting & Tests** | Oxlint, `node:test`, `node:assert` | `oxlint ^1.90.0` + built-in Node test runner (`27/27` tests passing) |
+| **Dev Tooling** | Concurrently, Dotenv | `^9.2.5` / `^18.0.10` — Parallel frontend/backend dev & `.env` loading |
 
 ---
 
-## Installation & Local Development
+## 🚀 Local Development
 
 ### Prerequisites
-- **Node.js** `20+` and **npm**
-- API keys (stored server-side only in `.env.local`):
-  - `OPENROUTER_API_KEY` (for live Gemini AI Assistant responses; without it, the local safety fallback engine still works)
-  - `DATA_GOV_IN_API_KEY` (for official CPCB station observations in India)
+- **Node.js** (v18+ recommended for native `fetch` and `node --test`)
+- **npm**
 
-### 1. Install dependencies
+### Setup Steps
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/codingkush/AirWise-AI.git
+   cd AirWise-AI
+   ```
+
+2. **Install dependencies**
+   ```bash
+   npm install
+   ```
+
+3. **Configure environment variables**
+   ```bash
+   cp .env.example .env
+   ```
+   Add your `OPENROUTER_API_KEY` and `DATA_GOV_IN_API_KEY` to `.env` if you want live LLM coaching and live CPCB station data. *(Without API keys, the dashboard still runs using Open-Meteo forecasts and the local deterministic assistant fallback.)*
+
+4. **Start both frontend and backend in development**
+   ```bash
+   npm run dev
+   ```
+
+<details>
+<summary><strong>Available npm Scripts &amp; Environment Variables</strong></summary>
+
+#### npm Scripts (`package.json`)
+| Script | Command | Description |
+| :--- | :--- | :--- |
+| `npm run dev` | `concurrently` Vite + `server.mjs` | Runs frontend dev server and Express backend together |
+| `npm run server` | `node server.mjs` | Starts the Express backend (and serves `dist/` in production) |
+| `npm run build` | `vite build` | Builds the production bundle into `dist/` |
+| `npm run preview` | `vite preview` | Previews the production Vite build locally |
+| `npm run lint` | `oxlint` | Runs static lint checks across the codebase |
+| `npm test` | `node --test tests` | Runs the Node.js unit/integration test suite |
+
+#### Environment Variables (`.env.example`)
+| Variable | Default / Example | Purpose |
+| :--- | :--- | :--- |
+| `OPENROUTER_API_KEY` | *(required for live AI)* | Server-side API key for OpenRouter |
+| `OPENROUTER_MODEL` | `google/gemini-2.5-flash` | Primary LLM model |
+| `OPENROUTER_FALLBACK_MODEL` | `google/gemini-2.5-flash-lite` | Automatic fallback LLM model |
+| `OPENROUTER_REFERER` | `http://localhost:5173` | Referer header sent to OpenRouter |
+| `DATA_GOV_IN_API_KEY` | *(required for live CPCB)* | Server-side API key for `data.gov.in` CPCB station feed |
+
+</details>
+
+---
+
+## 🔌 Backend API Overview
+
+All external keys stay on the Express server (`server.mjs`).
+
+<details>
+<summary><strong>API Endpoints (<code>/api/health</code>, <code>/api/cpcb</code>, <code>/api/assistant</code>)</strong></summary>
+
+| Method & Path | Parameters / Body | Behavior |
+| :--- | :--- | :--- |
+| `GET /api/health` | — | Returns `{ status, provider, configured, model, fallbackModel, cpcbConfigured }` |
+| `GET /api/cpcb` | `?lat=<num>&lon=<num>&city=<str>&country=<str>` | Finds nearest CPCB station within 50 km via `cpcbEngine.mjs` (10-minute cache, in-flight deduplication, 10s timeout; returns `400 INVALID_COORDS` on invalid coordinates) |
+| `POST /api/assistant` | `{ message, history, aqi, profile, location, action, preferences, language, householdMember, homeAssessment, dataStatus, decisionChoice, forecast, cpcb, air }` | Enforces `30kb` JSON limit, `1500`-char message cap, and `trust proxy: 1` IP rate limiting; normalizes queries (including Hinglish); calls OpenRouter primary/fallback or local `getLocalAnswer` |
+
+</details>
+
+---
+
+## 🧪 Testing & Quality Checks
+
+The project uses Node's built-in test runner (`node:test` + `node:assert`) and `oxlint` with zero external test framework bloat:
+
 ```bash
-npm install
+npm test       # Runs all 8 Node.js test suites in tests/
+npm run lint   # Runs oxlint
+npm run build  # Verifies production Vite bundle
 ```
 
-### 2. Configure environment variables
-Copy `.env.example` to `.env.local` in the project root and add your keys:
-```bash
-cp .env.example .env.local
-```
-*(On Windows PowerShell: `Copy-Item .env.example .env.local`)*
-
-### 3. Run the application
-Start both the Express backend (`http://localhost:3001`) and the Vite frontend (`http://localhost:5173`) concurrently:
-```bash
-npm run dev
-```
-Or run them in two separate terminals:
-```bash
-# Terminal 1 — Backend API (:3001)
-npm run server
-
-# Terminal 2 — Frontend Dev Server (:5173, proxies /api to :3001)
-npx vite --host 0.0.0.0
-```
-Open `http://localhost:5173/` in your browser.
+Latest verified suite status:
+- **`npm test`:** `27/27` tests passing
+- **`npm run lint`:** `0` warnings, `0` errors
+- **`npm run build`:** Passing
+- **`npm audit`:** `0` vulnerabilities
 
 ---
 
-## Environment Variables
+## 🔬 Scientific Honesty & Limitations
 
-See [`.env.example`](.env.example) for placeholders. All variables are read server-side by `server.mjs` from `.env` and `.env.local` (`.env.local` overrides `.env`):
+AirWise AI is explicitly designed **not** to overstate what consumer environmental tools can measure:
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `OPENROUTER_API_KEY` | Yes (for live LLM) | `""` | Server-side OpenRouter API key |
-| `OPENROUTER_MODEL` | No | `google/gemini-2.5-flash` | Primary OpenRouter model |
-| `OPENROUTER_FALLBACK_MODEL` | No | `""` (e.g. `google/gemini-2.5-flash-lite`) | Secondary fallback model on transient failure |
-| `OPENROUTER_REFERER` | No | `http://localhost:5173` | `HTTP-Referer` header sent to OpenRouter |
-| `DATA_GOV_IN_API_KEY` | Yes (for CPCB) | `""` | Official `data.gov.in` API key for CPCB CAAQMS |
-
----
-
-## Available npm Scripts
-
-- `npm run dev` — Starts `node --watch server.mjs` (`:3001`) and `vite --host 0.0.0.0` (`:5173`) together via `concurrently`.
-- `npm run server` — Starts only the Express API server (`node server.mjs` on port `3001`).
-- `npm run build` — Builds the production frontend bundle into `dist/` via Vite.
-- `npm run lint` — Runs `oxlint` across the codebase.
-- `npm run preview` — Previews the built `dist/` bundle locally via Vite.
-- `npm test` — Runs automated unit and API proxy regression tests (`node --test tests`).
+1. **Modelled vs. Measured Data:** Open-Meteo CAMS provides *modelled* grid estimates (`US AQI` & hourly forecasts), whereas CPCB stations via `data.gov.in` provide *measured* ground observations. They are displayed in separate cards and never blended into a fake hybrid score.
+2. **No Fabricated Indian NAQI:** AirWise AI does not compute or invent an official Indian National AQI (NAQI) from partial or snapshot pollutant readings.
+3. **User-Input Indoor Assessment:** The *Assess my home* score and tips rely on your 6 answers—not physical indoor air sensors.
+4. **Personal Habit Tracking Only:** Daily action plan progress (`0%–100%`) tracks completed personal steps for the current local calendar day, **not** measured reductions in ambient emissions or personal dose.
+5. **Illustrative Travel & Exercise Guidance:** Smart Choice transport durations and exposure/exercise notes use illustrative average-speed assumptions and qualitative context—not live traffic routing, tailpipe emission measurements, or clinical thresholds.
+6. **Upstream Availability:** Live CPCB and LLM responses depend on `data.gov.in` and OpenRouter uptime; when unavailable, the UI clearly discloses fallback or offline state.
 
 ---
 
-## Backend API Endpoints
+## 🔒 Privacy & Security
 
-- **`GET /api/health`**
-  - Returns backend readiness without exposing secrets: `{ status, provider, configured, model, fallbackModel, cpcbConfigured }`.
-- **`GET /api/cpcb?lat=<num>&lon=<num>&city=<str>&country=<str>`**
-  - Validates coordinates (`400 INVALID_COORDS` if non-finite) and queries `data.gov.in` for the nearest CPCB station within 50 km (`cpcbEngine.mjs`), with 10-minute caching and in-flight request deduplication. Returns `{ available, errorCode, station, pollutants, indianAqi }` (with `indianAqi.valid: false` when 16–24h history is unavailable).
-- **`POST /api/assistant`**
-  - Accepts JSON (`30kb` limit) with `{ message, history, aqi, profile, location, action, preferences, language, householdMember, homeAssessment, dataStatus, decisionChoice, forecast, cpcb, air }`.
-  - Runs deterministic query normalization (`normalizeUserQuery`), enforces structured JSON output with Gemini 2.5 Flash → optional fallback model → local safety fallback (`getLocalAnswer`), and returns `{ answer, recommendations, data_status, model, source, tier, tokenMetrics }`.
+- **Zero Client-Side Secrets:** `OPENROUTER_API_KEY` and `DATA_GOV_IN_API_KEY` are read only by `server.mjs`.
+- **Local-First Persistence:** Household profiles, preferences, and conversation history remain in browser `localStorage` with confirmation-gated reset controls under **Privacy & data**.
+- **Opt-In AI Context:** Optional health sensitivity details are only sent to `/api/assistant` when explicitly enabled by the user.
+- **Proxy-Safe Rate Limiting:** Express configures `trust proxy: 1` so production deployments (such as Render) rate-limit per real client IP rather than collapsing all users into one shared bucket.
 
 ---
 
-## Privacy & Security
+## 🗺️ Roadmap & Future Improvements
 
-- **Server-Side Credentials:** `OPENROUTER_API_KEY` and `DATA_GOV_IN_API_KEY` are never bundled into frontend code or committed to Git (`.env.local` is ignored via `.gitignore`).
-- **Local-First Household Storage:** Profiles, home assessments, progress, and conversations are stored in browser `localStorage`.
-- **Opt-In AI Health Sharing:** Health sensitivity selections are disabled from AI sharing by default (`sensitivity: "Not shared"` in `/api/assistant` payloads). When sharing is turned off after earlier health-shared turns, those prior `healthShared` turns are excluded from future `history` payloads without deleting the user's local chat view.
-- **Confirmation-Gated Resets:** Clearing conversations, household profiles, or preferences requires an explicit two-step `Clear / Reset` → `Confirm`.
-
----
-
-## Known Limitations
-
-- Official CPCB observations cover Indian locations within 50 km of a reporting `data.gov.in` CAAQMS station; locations outside India or without nearby stations fall back to Open-Meteo CAMS modelled estimates.
-- Official Indian National AQI is not computed because `data.gov.in` provides snapshot readings rather than 16–24h hourly averaging series.
-- Automated unit tests cover core engines and rate-limit proxy handling (`npm test`); full UI and visual flows are verified via end-to-end browser QA across desktop and mobile viewports.
+- Add downloadable/printable household air-action summaries for family sharing.
+- Expand regional language packs beyond English and Hindi (`हिंदी`).
+- Add optional indoor PM2.5 sensor import when hardware is available, clearly separated from self-reported home assessments.
 
 ---
 
-## PromptWars Virtual Challenge 6 Alignment
+## 📄 Attribution & License
 
-- **Code Quality:** Modular pure-JS engines (`actionEngine.js`, `forecastHelpers.js`, `cpcbEngine.mjs`, `assistantEngine.mjs`), `0` `oxlint` warnings/errors, clean Vite production build.
-- **Security:** Server-side API keys, `.gitignore` protection, `30kb` payload limit, opt-in health privacy.
-- **Efficiency:** CPCB 10-min cache + deduplication, deterministic query normalization, compact system prompts, `~0.55 MB` source footprint.
-- **Testing:** Verified via `oxlint`, `vite build`, backend endpoint checks, Node engine tests, and multi-viewport (`320px`, `375px`, `768px`, `1280px`) browser QA.
-- **Accessibility:** Keyboard-navigable menus/charts, ARIA roles (`menu`, `checkbox`, `dialog`, `status`, `progressbar`), `:focus-visible` rings, Light/Dark themes, English/Hindi UI.
-- **Problem Statement Alignment:** Directly addresses urban air pollution and winter smog with scientifically honest data attribution and actionable household guidance.
-
----
-
-## Author
-
-**Kush**
+- **Author:** **Kush**
+- **Built for:** **PromptWars Virtual Challenge 6**
+- **Repository:** [https://github.com/codingkush/AirWise-AI](https://github.com/codingkush/AirWise-AI)
+- **Live Deployment:** [https://airwise-ai-r39n.onrender.com](https://airwise-ai-r39n.onrender.com)
+- **License:** No `LICENSE` file is currently included in this repository (`package.json` is marked private). All rights reserved by the author unless a license is added later.

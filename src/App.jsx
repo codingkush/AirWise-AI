@@ -41,6 +41,10 @@ import {
 import './App.css'
 import CustomSelect from './components/CustomSelect.jsx'
 import AtmosphericParticles from './components/AtmosphericParticles.jsx'
+import { buildAirwiseNotifications, markAllNotificationsAsRead, markNotificationAsRead } from './data/notifications'
+import { computeTourCardPosition, detectPairCardLayout } from './data/tourPositioning'
+import { getLocalDateKey, getMemberCompletion, normalizeProgressStore, toggleMemberAction } from './data/dailyProgress'
+import { EXERCISE_ACTIVITIES, TRANSPORT_MODES, getExerciseGuidance, getTransportModeComparison } from './data/smartChoice'
 import {
   getGreetingMessage,
   deriveConversationTitle,
@@ -379,6 +383,10 @@ function App() {
     shareHealthWithAi: false,
   })
   const [decisionChoice, setDecisionChoice] = useState('metro')
+  const [transportModeA, setTransportModeA] = useState('metro')
+  const [transportModeB, setTransportModeB] = useState('motorbike')
+  const [transportDistanceKm, setTransportDistanceKm] = useState(8)
+  const [exerciseActivity, setExerciseActivity] = useState('walking')
   const [cityQuery, setCityQuery] = useState('')
   const [profile, setProfile] = useState('Family')
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
@@ -389,6 +397,15 @@ function App() {
   const [activePollutantId, setActivePollutantId] = useState(null)
   const [open101Topic, setOpen101Topic] = useState('what-is-pollution')
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false)
+  const [notificationFilter, setNotificationFilter] = useState('unread')
+  const [readNotificationIds, setReadNotificationIds] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('airwise-read-notifications'))
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : []
+    } catch {
+      return []
+    }
+  })
   const [sourceInfoOpen, setSourceInfoOpen] = useState(false)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
@@ -397,6 +414,9 @@ function App() {
   const [demoSelectedId, setDemoSelectedId] = useState('demo-aarav')
   const lastFocusedRef = useRef(null)
   const wasAnyModalOpenRef = useRef(false)
+  const notificationWrapRef = useRef(null)
+  const profileMenuWrapRef = useRef(null)
+  const themeMenuWrapRef = useRef(null)
   const [themeMode, setThemeMode] = useState(() => {
     const saved = localStorage.getItem('airwise-theme')
     return saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'light'
@@ -452,6 +472,9 @@ function App() {
   })
   const [tourOpen, setTourOpen] = useState(false)
   const [tourStep, setTourStep] = useState(0)
+  const [tourCardLayout, setTourCardLayout] = useState({ left: 12, top: null, placement: 'bottom-fallback' })
+  const [tourPairArrangement, setTourPairArrangement] = useState('horizontal')
+  const tourCardRef = useRef(null)
   const [indoorInfoOpen, setIndoorInfoOpen] = useState({ assess: false, budget: false })
   const tourSnapshotRef = useRef({ assistantOpen: false, recentDrawerOpen: false, profileMenuOpen: false })
   const [tourDismissed, setTourDismissed] = useState(() => {
@@ -476,15 +499,41 @@ function App() {
   const [question, setQuestion] = useState('')
   const [memberProgress, setMemberProgress] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('airwise-member-progress')) || {}
+      const parsed = JSON.parse(localStorage.getItem('airwise-member-progress'))
+      return normalizeProgressStore(parsed, getLocalDateKey())
     } catch {
-      return {}
+      return normalizeProgressStore(null, getLocalDateKey())
     }
   })
 
   useEffect(() => {
     localStorage.setItem('airwise-member-progress', JSON.stringify(memberProgress))
   }, [memberProgress])
+
+  useEffect(() => {
+    function syncDailyRollover() {
+      const todayKey = getLocalDateKey()
+      setMemberProgress((prev) => (
+        prev?.currentDate === todayKey ? prev : normalizeProgressStore(prev, todayKey)
+      ))
+    }
+    const interval = setInterval(syncDailyRollover, 60_000)
+    window.addEventListener('focus', syncDailyRollover)
+    document.addEventListener('visibilitychange', syncDailyRollover)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', syncDailyRollover)
+      document.removeEventListener('visibilitychange', syncDailyRollover)
+    }
+  }, [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('airwise-read-notifications', JSON.stringify(readNotificationIds))
+    } catch {
+      // Ignore storage errors
+    }
+  }, [readNotificationIds])
 
   useEffect(() => {
     localStorage.setItem('airwise-selected-member', selectedMemberId || '')
@@ -574,6 +623,25 @@ function App() {
   }, [activePollutantId, setupOpen, homeAssessmentOpen, lowBudgetOpen, memberModalOpen, profileMenuOpen, alertPopoverOpen, sourceInfoOpen, themeMenuOpen, allHistoryOpen, recentDrawerOpen, privacyOpen, welcomeOpen, tourOpen])
 
   useEffect(() => {
+    if (!alertPopoverOpen && !profileMenuOpen && !themeMenuOpen) return
+    function handlePointerDownOutside(event) {
+      if (alertPopoverOpen && notificationWrapRef.current && !notificationWrapRef.current.contains(event.target)) {
+        setAlertPopoverOpen(false)
+      }
+      if (profileMenuOpen && profileMenuWrapRef.current && !profileMenuWrapRef.current.contains(event.target)) {
+        if (!(tourOpen && tourStep === 8 && event.target.closest?.('.tour-card'))) {
+          setProfileMenuOpen(false)
+        }
+      }
+      if (themeMenuOpen && themeMenuWrapRef.current && !themeMenuWrapRef.current.contains(event.target)) {
+        setThemeMenuOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDownOutside)
+    return () => document.removeEventListener('pointerdown', handlePointerDownOutside)
+  }, [alertPopoverOpen, profileMenuOpen, themeMenuOpen, tourOpen, tourStep])
+
+  useEffect(() => {
     try {
       localStorage.setItem('airwise-assistant-open', String(assistantOpen))
     } catch {
@@ -600,6 +668,63 @@ function App() {
     }, 60)
     return () => clearTimeout(timer)
   }, [tourOpen, tourStep])
+
+  useEffect(() => {
+    if (!tourOpen) return
+    let rafId = null
+
+    function updateTourPosition() {
+      if (rafId) cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(() => {
+        const aqiRect = document.querySelector('.aqi-card')?.getBoundingClientRect()
+        const trendRect = document.querySelector('.trend-card')?.getBoundingClientRect()
+        const arrangement = detectPairCardLayout(aqiRect, trendRect)
+        setTourPairArrangement(arrangement)
+
+        let targetEls = []
+        if (tourStep === 0) {
+          const aqiEl = document.querySelector('.aqi-card')
+          const trendEl = document.querySelector('.trend-card')
+          targetEls = arrangement === 'vertical'
+            ? [aqiEl].filter(Boolean)
+            : [aqiEl, trendEl].filter(Boolean)
+        } else if (tourStep === 8) {
+          targetEls = [
+            document.querySelector('.profile-button'),
+            document.querySelector('.profile-menu'),
+          ].filter(Boolean)
+        } else if (tourStep === 6 || tourStep === 7) {
+          targetEls = Array.from(document.querySelectorAll('.assistant, .recent-history-panel, .assistant-fab'))
+        } else {
+          const sub = Array.from(document.querySelectorAll('.tour-highlight-sub'))
+          targetEls = sub.length > 0 ? sub : Array.from(document.querySelectorAll('.tour-highlight'))
+        }
+
+        const targetRects = targetEls.map((el) => el.getBoundingClientRect())
+        const cardRect = tourCardRef.current?.getBoundingClientRect()
+        const headerBottom = document.querySelector('.topbar')?.getBoundingClientRect()?.bottom || 76
+        const nextPos = computeTourCardPosition({
+          targetRects,
+          cardSize: cardRect ? { width: cardRect.width, height: cardRect.height } : { width: 340, height: 210 },
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          headerBottom,
+        })
+        setTourCardLayout(nextPos)
+      })
+    }
+
+    const initialTimer = setTimeout(updateTourPosition, 90)
+    window.addEventListener('resize', updateTourPosition)
+    window.addEventListener('orientationchange', updateTourPosition)
+    window.addEventListener('scroll', updateTourPosition, { passive: true })
+    return () => {
+      clearTimeout(initialTimer)
+      if (rafId) cancelAnimationFrame(rafId)
+      window.removeEventListener('resize', updateTourPosition)
+      window.removeEventListener('orientationchange', updateTourPosition)
+      window.removeEventListener('scroll', updateTourPosition)
+    }
+  }, [tourOpen, tourStep, assistantOpen, recentDrawerOpen, profileMenuOpen, language])
 
   useEffect(() => {
     saveConversations(conversations)
@@ -1006,16 +1131,10 @@ function App() {
     [selectedMemberProfile, activeHomeAssessment, activePreferences, air, forecast, dataStatus, language],
   )
 
-  const completed = useMemo(() => {
-    const stored = memberProgress[activeMemberKey]
-    if (Array.isArray(stored)) {
-      return actionCenter.map((_, idx) => Boolean(stored[idx]))
-    }
-    if (stored && typeof stored === 'object') {
-      return actionCenter.map((action) => Boolean(stored[action.signature || action.id]))
-    }
-    return actionCenter.map(() => false)
-  }, [memberProgress, activeMemberKey, actionCenter])
+  const completed = useMemo(
+    () => getMemberCompletion(memberProgress, activeMemberKey, actionCenter, getLocalDateKey()),
+    [memberProgress, activeMemberKey, actionCenter],
+  )
   const progress = useMemo(() => completed.filter(Boolean).length, [completed])
   const completionPercent = Math.round((progress / Math.max(1, actionCenter.length)) * 100)
 
@@ -1029,7 +1148,7 @@ function App() {
     } else if (target === 'household') {
       setHouseholdProfiles(DEFAULT_HOUSEHOLD_MEMBERS)
       setSelectedMemberId('you')
-      setMemberProgress({})
+      setMemberProgress(normalizeProgressStore(null, getLocalDateKey()))
       localStorage.removeItem('airwise-member-progress')
     } else if (target === 'preferences') {
       setPreferences({
@@ -1042,6 +1161,8 @@ function App() {
       setHomeAssessment(DEFAULT_HOME_ASSESSMENT)
       setLowBudgetDone({})
       setLowBudgetSaved({})
+      setReadNotificationIds([])
+      localStorage.removeItem('airwise-read-notifications')
     }
     setConfirmResetTarget(null)
   }
@@ -1286,6 +1407,23 @@ function App() {
     ],
   }
   const status = aqiStatus(air.aqi, language)
+  const notifications = useMemo(
+    () => buildAirwiseNotifications({
+      air,
+      status,
+      cpcb,
+      cpcbLoading,
+      completedActionCount: progress,
+      totalActionsCount: actionCenter.length,
+      language,
+      readIds: readNotificationIds,
+    }),
+    [air, status, cpcb, cpcbLoading, progress, actionCenter.length, language, readNotificationIds],
+  )
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((item) => !item.read).length,
+    [notifications],
+  )
 
   function detectLocation() {
     if (!navigator.geolocation) {
@@ -1629,14 +1767,19 @@ function App() {
           >
             {language === 'en' ? 'English' : 'हिंदी'}
           </button>
-          <div className="theme-menu-wrap">
+          <div className="theme-menu-wrap" ref={themeMenuWrapRef}>
             <button
               type="button"
               className="icon-button theme-button"
               aria-label={language === 'hi' ? 'थीम बदलें' : 'Change theme'}
               title={language === 'hi' ? 'थीम बदलें' : 'Change theme'}
+              aria-haspopup="menu"
               aria-expanded={themeMenuOpen}
-              onClick={() => setThemeMenuOpen((open) => !open)}
+              onClick={() => {
+                setThemeMenuOpen((open) => !open)
+                setAlertPopoverOpen(false)
+                setProfileMenuOpen(false)
+              }}
             >
               {themeMode === 'dark' ? <Moon size={16} /> : themeMode === 'system' ? <Monitor size={16} /> : <Sun size={16} />}
             </button>
@@ -1674,43 +1817,133 @@ function App() {
           >
             <Shield size={16} />
           </button>
-          <div className="notification-wrap">
+          <div className="notification-wrap" ref={notificationWrapRef}>
             <button
               type="button"
               className="icon-button notification"
               title={language === 'hi' ? 'वायु गुणवत्ता अलर्ट' : 'Air quality alerts'}
-              aria-label={language === 'hi' ? 'वायु गुणवत्ता अलर्ट' : 'Air quality alerts'}
+              aria-label={
+                unreadNotificationsCount > 0
+                  ? (language === 'hi'
+                      ? `वायु गुणवत्ता अलर्ट (${unreadNotificationsCount} अपठित)`
+                      : `Air quality alerts (${unreadNotificationsCount} unread)`)
+                  : (language === 'hi' ? 'वायु गुणवत्ता अलर्ट' : 'Air quality alerts')
+              }
               aria-expanded={alertPopoverOpen}
-              onClick={() => setAlertPopoverOpen((open) => !open)}
+              aria-controls="header-alert-popover"
+              onClick={() => {
+                setAlertPopoverOpen((open) => {
+                  const next = !open
+                  if (next) setNotificationFilter('unread')
+                  return next
+                })
+                setProfileMenuOpen(false)
+                setThemeMenuOpen(false)
+              }}
             >
               <Bell size={18} />
-              {Number.isFinite(air.aqi) && air.aqi > 100 && <span />}
+              {unreadNotificationsCount > 0 && <span className="notification-dot" aria-hidden="true" />}
             </button>
-            {alertPopoverOpen && (
-              <div className="info-popover" role="status">
-                <strong>{language === 'hi' ? 'वर्तमान स्थिति सारांश' : 'Current air-quality notice'}</strong>
-                <p>
-                  {Number.isFinite(air.aqi)
-                    ? (language === 'hi'
-                        ? `${air.city}: मॉडल US AQI ${air.aqi} (${status.label})। ${status.advice}`
-                        : `${air.city}: Modelled US AQI ${air.aqi} (${status.label}). ${status.advice}`)
-                    : (language === 'hi'
-                        ? 'वर्तमान AQI डेटा अनुपलब्ध है।'
-                        : 'Current AQI data is unavailable.')}
-                </p>
-              </div>
-            )}
+            {alertPopoverOpen && (() => {
+              const visibleNotifications = notificationFilter === 'unread'
+                ? notifications.filter((item) => !item.read)
+                : notifications
+              return (
+                <div
+                  id="header-alert-popover"
+                  className="info-popover notifications-popover"
+                  role="region"
+                  aria-label={language === 'hi' ? 'सूचनाएं' : 'Notifications'}
+                >
+                  <div className="notifications-header">
+                    <strong>
+                      {language === 'hi' ? 'सूचनाएं' : 'Notifications'}
+                      {unreadNotificationsCount > 0 && ` (${unreadNotificationsCount})`}
+                    </strong>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        className="notifications-mark-all"
+                        onClick={() => setReadNotificationIds((prev) => markAllNotificationsAsRead(prev, notifications))}
+                      >
+                        {language === 'hi' ? 'सभी को पठित मानें' : 'Mark all as read'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="notifications-tabs" role="tablist" aria-label={language === 'hi' ? 'सूचना फ़िल्टर' : 'Notification filter'}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={notificationFilter === 'unread'}
+                      className={`notifications-tab ${notificationFilter === 'unread' ? 'active' : ''}`}
+                      onClick={() => setNotificationFilter('unread')}
+                    >
+                      {language === 'hi' ? `अपठित (${unreadNotificationsCount})` : `Unread (${unreadNotificationsCount})`}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={notificationFilter === 'all'}
+                      className={`notifications-tab ${notificationFilter === 'all' ? 'active' : ''}`}
+                      onClick={() => setNotificationFilter('all')}
+                    >
+                      {language === 'hi' ? `सभी (${notifications.length})` : `All (${notifications.length})`}
+                    </button>
+                  </div>
+                  {visibleNotifications.length === 0 ? (
+                    <div className="notifications-empty" role="status">
+                      <strong>{language === 'hi' ? 'आपने सभी सूचनाएं देख ली हैं!' : "You're all caught up!"}</strong>
+                      <p>{language === 'hi' ? 'अभी कोई अपठित सूचना नहीं है।' : 'No unread notifications right now.'}</p>
+                    </div>
+                  ) : (
+                    <div className="notifications-list">
+                      {visibleNotifications.map((item) => (
+                        <div key={item.id} className={`notification-item ${item.read ? 'is-read' : 'is-unread'}`}>
+                          <div className="notification-item-head">
+                            <span className="notification-item-title">
+                              {!item.read && <span className="notification-item-dot" aria-hidden="true" />}
+                              {item.title}
+                            </span>
+                            {!item.read ? (
+                              <button
+                                type="button"
+                                className="notification-read-btn"
+                                onClick={() => setReadNotificationIds((prev) => markNotificationAsRead(prev, item.id))}
+                              >
+                                {language === 'hi' ? 'पठित करें' : 'Read'}
+                              </button>
+                            ) : (
+                              <span className="notification-item-state">
+                                {language === 'hi' ? 'पठित' : 'Read'}
+                              </span>
+                            )}
+                          </div>
+                          <span className="notification-item-body">{item.body}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
           </div>
-          <div className="profile-menu-wrap">
+          <div className="profile-menu-wrap" ref={profileMenuWrapRef}>
             <button
+              type="button"
               className={`profile-button ${tourOpen && tourStep === 8 ? 'tour-highlight' : ''}`}
-              onClick={() => setProfileMenuOpen((open) => !open)}
+              onClick={() => {
+                setProfileMenuOpen((open) => !open)
+                setAlertPopoverOpen(false)
+                setThemeMenuOpen(false)
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') {
                   e.preventDefault()
                   const wrap = e.currentTarget.closest('.profile-menu-wrap')
                   if (!profileMenuOpen) {
                     setProfileMenuOpen(true)
+                    setAlertPopoverOpen(false)
+                    setThemeMenuOpen(false)
                     requestAnimationFrame(() => {
                       wrap?.querySelector('.profile-menu button[role="menuitem"]')?.focus()
                     })
@@ -1722,6 +1955,7 @@ function App() {
                   setProfileMenuOpen(false)
                 }
               }}
+              aria-haspopup="menu"
               aria-expanded={profileMenuOpen}
               aria-label={language === 'hi' ? 'प्रोफ़ाइल और डेमो मेनू' : 'Profile and demo menu'}
               title={language === 'hi' ? 'प्रोफ़ाइल और डेमो मेनू' : 'Profile and demo menu'}
@@ -1893,8 +2127,8 @@ function App() {
           <div className="tour-entry-bar" role="region" aria-label={language === 'hi' ? 'मार्गदर्शित परिचय' : 'Guided tour prompt'}>
             <span>
               {language === 'hi'
-                ? 'AirWise AI पर नए हैं? 4 आसान चरणों में मुख्य सुविधाएं देखें।'
-                : 'New to AirWise AI? Take an optional 4-step tour of AQI, CPCB data, and your Action Plan.'}
+                ? 'AirWise AI पर नए हैं? AQI, CPCB डेटा और अपने एक्शन प्लान को समझने के लिए वैकल्पिक मार्गदर्शित टूर देखें।'
+                : 'New to AirWise AI? Take an optional guided tour to explore AQI, CPCB data, and your Action Plan.'}
             </span>
             <div className="tour-entry-actions">
               <button type="button" className="tour-start-btn" onClick={startTour}>
@@ -2440,20 +2674,9 @@ function App() {
                         aria-label={isDone
                           ? (language === 'hi' ? `"${action.title}" को अपूर्ण चिह्नित करें` : `Mark "${action.title}" as incomplete`)
                           : (language === 'hi' ? `"${action.title}" को पूर्ण चिह्नित करें` : `Mark "${action.title}" as completed`)}
-                        onClick={() => setMemberProgress((old) => {
-                          const existing = old[activeMemberKey]
-                          const nextMap = existing && typeof existing === 'object' && !Array.isArray(existing)
-                            ? { ...existing }
-                            : Object.fromEntries(
-                                actionCenter.map((act, idx) => [
-                                  act.signature || act.id,
-                                  Array.isArray(existing) ? Boolean(existing[idx]) : false,
-                                ]),
-                              )
-                          const sig = action.signature || action.id
-                          nextMap[sig] = !isDone
-                          return { ...old, [activeMemberKey]: nextMap }
-                        })}
+                        onClick={() => setMemberProgress((old) => (
+                          toggleMemberAction(old, activeMemberKey, action, actionCenter, isDone, getLocalDateKey())
+                        ))}
                       >
                         {isDone ? <Check size={14} strokeWidth={2.6} /> : index + 1}
                       </button>
@@ -2628,57 +2851,156 @@ function App() {
           <div className="card-heading">
             <div>
               <p className="card-label">{language === 'hi' ? 'स्मार्ट विकल्प तुलना' : 'Smart choice comparison'}</p>
-              <p className="location">{language === 'hi' ? 'अनुमानित तुलना · 8 km यात्रा' : 'Illustrative comparison · 8 km journey'}</p>
+              <p className="location">
+                {decisionChoice === 'metro'
+                  ? (language === 'hi'
+                      ? `अनुमानित तुलना · ${transportDistanceKm} km यात्रा (लाइव ट्रैफिक माप नहीं)`
+                      : `Illustrative comparison · ${transportDistanceKm} km journey (not live traffic)`)
+                  : (language === 'hi'
+                      ? 'वायु-गुणवत्ता आधारित व्यायाम मार्गदर्शन'
+                      : 'Air-quality-aware exercise guidance')}
+              </p>
             </div>
           </div>
           <div className="decision-tabs">
-            <button className={decisionChoice === 'metro' ? 'selected' : ''} onClick={() => setDecisionChoice('metro')}>
-              <TrainFront size={16} /><span>{language === 'hi' ? 'मेट्रो बनाम मोटरसाइकिल' : 'Metro vs motorbike'}</span>
+            <button type="button" className={decisionChoice === 'metro' ? 'selected' : ''} onClick={() => setDecisionChoice('metro')}>
+              <TrainFront size={16} /><span>{language === 'hi' ? 'यात्रा साधन तुलना' : 'Transport comparison'}</span>
             </button>
-            <button className={decisionChoice === 'exercise' ? 'selected' : ''} onClick={() => setDecisionChoice('exercise')}>
+            <button type="button" className={decisionChoice === 'exercise' ? 'selected' : ''} onClick={() => setDecisionChoice('exercise')}>
               <Dumbbell size={16} /><span>{language === 'hi' ? 'बाहर बनाम अंदर व्यायाम' : 'Outdoor vs indoor exercise'}</span>
             </button>
           </div>
-          {decisionChoice === 'metro' ? (
-            <div className="decision-grid">
-              <div>
-                <strong>{language === 'hi' ? 'मोटरसाइकिल' : 'Motorbike'}</strong>
-                <p>{language === 'hi' ? 'सड़क के पास अधिक संपर्क संभव' : 'Higher roadside exposure potential'}</p>
-                <small>{language === 'hi' ? 'ज़्यादा डायरेक्ट ट्रैफिक धुआँ' : 'More direct traffic contact'}</small>
-              </div>
-              <div className="recommended">
-                <div className="decision-head">
-                  <strong>{language === 'hi' ? 'मेट्रो' : 'Metro'}</strong>
-                  <span className="recommended-badge">{language === 'hi' ? 'सुझाया गया' : 'Recommended'}</span>
+          {decisionChoice === 'metro' ? (() => {
+            const leftMode = getTransportModeComparison(transportModeA, transportDistanceKm, air, language)
+            const rightMode = getTransportModeComparison(transportModeB, transportDistanceKm, air, language)
+            const modeOptions = TRANSPORT_MODES.map((m) => ({
+              value: m.id,
+              label: language === 'hi' ? m.labelHi : m.labelEn,
+            }))
+            return (
+              <div className="decision-transport-wrap">
+                <div className="decision-controls">
+                  <div className="decision-select-field">
+                    <small>{language === 'hi' ? 'विकल्प A' : 'Mode A'}</small>
+                    <CustomSelect
+                      value={transportModeA}
+                      onChange={setTransportModeA}
+                      options={modeOptions}
+                      ariaLabel={language === 'hi' ? 'पहला यात्रा साधन चुनें' : 'Select first transport mode'}
+                    />
+                  </div>
+                  <div className="decision-select-field">
+                    <small>{language === 'hi' ? 'विकल्प B' : 'Mode B'}</small>
+                    <CustomSelect
+                      value={transportModeB}
+                      onChange={setTransportModeB}
+                      options={modeOptions}
+                      ariaLabel={language === 'hi' ? 'दूसरा यात्रा साधन चुनें' : 'Select second transport mode'}
+                    />
+                  </div>
+                  <div className="decision-distance-field">
+                    <small>{language === 'hi' ? 'दूरी (km)' : 'Distance (km)'}</small>
+                    <div className="decision-distance-pills">
+                      {[3, 8, 15].map((km) => (
+                        <button
+                          key={km}
+                          type="button"
+                          className={transportDistanceKm === km ? 'selected' : ''}
+                          onClick={() => setTransportDistanceKm(km)}
+                        >
+                          {km} km
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={transportDistanceKm}
+                        aria-label={language === 'hi' ? 'यात्रा दूरी किलोमीटर में' : 'Journey distance in kilometers'}
+                        onChange={(e) => {
+                          const v = Number(e.target.value)
+                          if (Number.isFinite(v)) setTransportDistanceKm(Math.max(1, Math.min(50, Math.round(v))))
+                        }}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <p>{language === 'hi' ? 'परिवर्तित सड़क संपर्क कम हो सकता है' : 'May reduce roadside traffic exposure'}</p>
-                <small>{language === 'hi' ? 'कम ईंधन उत्सर्जन संभव' : 'Lower direct fuel emissions'}</small>
-              </div>
-            </div>
-          ) : (
-            <div className="decision-grid">
-              <div className={Number.isFinite(air.aqi) && air.aqi <= 100 ? 'recommended' : ''}>
-                <div className="decision-head">
-                  <strong>{language === 'hi' ? 'बाहर व्यायाम' : 'Outdoor exercise'}</strong>
-                  {Number.isFinite(air.aqi) && air.aqi <= 100 && (
-                    <span className="recommended-badge">{language === 'hi' ? 'सुझाया गया' : 'Recommended'}</span>
-                  )}
+                <div className="decision-grid">
+                  {[leftMode, rightMode].map((mode, idx) => (
+                    <div key={`${mode.id}-${idx}`}>
+                      <div className="decision-head">
+                        <strong>{mode.label}</strong>
+                        <span className="decision-time-pill">{mode.travelTime}</span>
+                      </div>
+                      <small className="decision-speed-note">{mode.speedAssumption}</small>
+                      <ul className="decision-metrics">
+                        <li><span>{language === 'hi' ? 'संपर्क:' : 'Exposure:'}</span> {mode.exposure}</li>
+                        <li><span>{language === 'hi' ? 'ट्रैफिक:' : 'Traffic:'}</span> {mode.traffic}</li>
+                        <li><span>{language === 'hi' ? 'सांस दर:' : 'Breathing:'}</span> {mode.breathing}</li>
+                        <li><span>{language === 'hi' ? 'लाभ/सीमाएं:' : 'Trade-offs:'}</span> {mode.prosCons}</li>
+                      </ul>
+                    </div>
+                  ))}
                 </div>
-                <p>{language === 'hi' ? 'तेज़ साँस से प्रदूषण संपर्क अधिक हो सकता है' : 'Faster breathing may increase exposure'}</p>
-                <small>AQI {air.aqi ?? '--'}</small>
+                <p className="decision-meta-note">
+                  {language === 'hi'
+                    ? `अनुमानित मार्गदर्शन (Open-Meteo CAMS AQI ${air.aqi ?? '--'}${cpcb?.available ? ` · मापा गया CPCB: ${cpcb.station?.name}` : ''})। वास्तविक ट्रैफिक या वाहन उत्सर्जन नहीं मापा गया है; कोई एक विकल्प हर स्थिति में सबसे सुरक्षित नहीं होता।`
+                    : `Qualitative guidance with modelled Open-Meteo CAMS (AQI ${air.aqi ?? '--'}${cpcb?.available ? ` · measured CPCB: ${cpcb.station?.name}` : ''}). Not live traffic or emission measurements; no single mode is safest in every situation.`}
+                </p>
               </div>
-              <div className={!Number.isFinite(air.aqi) || air.aqi > 100 ? 'recommended' : ''}>
-                <div className="decision-head">
-                  <strong>{language === 'hi' ? 'घर के अंदर व्यायाम' : 'Indoor exercise'}</strong>
-                  {(!Number.isFinite(air.aqi) || air.aqi > 100) && (
-                    <span className="recommended-badge">{language === 'hi' ? 'सुझाया गया' : 'Recommended'}</span>
-                  )}
+            )
+          })() : (() => {
+            const ex = getExerciseGuidance({
+              activityId: exerciseActivity,
+              air,
+              cpcb,
+              forecast,
+              language,
+            })
+            return (
+              <div className="decision-exercise-wrap">
+                <div className="exercise-activity-pills" role="group" aria-label={language === 'hi' ? 'व्यायाम गतिविधि चुनें' : 'Select exercise activity'}>
+                  {EXERCISE_ACTIVITIES.map((act) => (
+                    <button
+                      key={act.id}
+                      type="button"
+                      className={exerciseActivity === act.id ? 'selected' : ''}
+                      onClick={() => setExerciseActivity(act.id)}
+                    >
+                      {language === 'hi' ? act.labelHi : act.labelEn}
+                    </button>
+                  ))}
                 </div>
-                <p>{language === 'hi' ? 'बाहरी प्रदूषण से ज्यादा बचाव संभव' : 'Less direct outdoor-pollution exposure'}</p>
-                <small>{language === 'hi' ? 'कम सड़क संपर्क' : 'No roadside exposure'}</small>
+                <div className="decision-grid">
+                  <div className={!ex.preferIndoor ? 'recommended' : ''}>
+                    <div className="decision-head">
+                      <strong>{language === 'hi' ? 'बाहर व्यायाम' : 'Outdoor exercise'}</strong>
+                      {!ex.preferIndoor && (
+                        <span className="recommended-badge">{language === 'hi' ? 'अनुकूल' : 'Favourable'}</span>
+                      )}
+                    </div>
+                    <p>{ex.outdoorAdvice}</p>
+                    <small>{ex.cleanerWindow.label}</small>
+                  </div>
+                  <div className={ex.preferIndoor ? 'recommended' : ''}>
+                    <div className="decision-head">
+                      <strong>{language === 'hi' ? 'घर के अंदर व्यायाम' : 'Indoor exercise'}</strong>
+                      {ex.preferIndoor && (
+                        <span className="recommended-badge">{language === 'hi' ? 'बेहतर विकल्प' : 'Prefer indoors'}</span>
+                      )}
+                    </div>
+                    <p>{ex.indoorAdvice}</p>
+                    <small>{ex.activityLabel} · AQI {air.aqi ?? '--'}</small>
+                  </div>
+                </div>
+                <div className="exercise-guidance-notes">
+                  <p>{ex.intensityTip}</p>
+                  <p>{ex.indoorAirNote}</p>
+                  <small>{ex.sourceNote}</small>
+                </div>
               </div>
-            </div>
-          )}
+            )
+          })()}
         </article>
       </section>
 
@@ -3475,7 +3797,9 @@ function App() {
           ? [
               {
                 title: 'वर्तमान वायु गुणवत्ता और पूर्वानुमान',
-                body: 'ऊपर बाईं ओर Open-Meteo CAMS द्वारा मॉडल किया गया US AQI और दाईं ओर अगले घंटों का पूर्वानुमान दिखता है। यह आधिकारिक CPCB ग्राउंड माप से अलग है।',
+                body: tourPairArrangement === 'vertical'
+                  ? 'ऊपर वाले कार्ड में Open-Meteo CAMS द्वारा मॉडल किया गया US AQI और नीचे वाले कार्ड में अगले घंटों का पूर्वानुमान दिखता है। यह आधिकारिक CPCB ग्राउंड माप से अलग है।'
+                  : 'बाईं ओर Open-Meteo CAMS द्वारा मॉडल किया गया US AQI और दाईं ओर अगले घंटों का पूर्वानुमान दिखता है। यह आधिकारिक CPCB ग्राउंड माप से अलग है।',
               },
               {
                 title: 'आधिकारिक CPCB और प्रमुख प्रदूषक',
@@ -3513,7 +3837,9 @@ function App() {
           : [
               {
                 title: 'Current Air Quality & Hourly Forecast',
-                body: 'Left shows your current US AQI modelled by Open-Meteo CAMS; right previews upcoming hours. Modelled estimates stay clearly separate from official CPCB measurements.',
+                body: tourPairArrangement === 'vertical'
+                  ? 'The top card shows your current US AQI modelled by Open-Meteo CAMS; the card below previews upcoming hours. Modelled estimates stay clearly separate from official CPCB measurements.'
+                  : 'Left shows your current US AQI modelled by Open-Meteo CAMS; right previews upcoming hours. Modelled estimates stay clearly separate from official CPCB measurements.',
               },
               {
                 title: 'Official CPCB & Pollutant Breakdown',
@@ -3550,7 +3876,15 @@ function App() {
             ]
         const currentStep = tourSteps[tourStep] || tourSteps[0]
         return (
-          <aside className={`tour-card ${tourStep === 6 || tourStep === 7 ? 'step-assistant' : ''}`} role="dialog" aria-modal="false" aria-labelledby="tour-step-title">
+          <aside
+            ref={tourCardRef}
+            className={`tour-card ${tourStep === 6 || tourStep === 7 ? 'step-assistant' : ''}`}
+            data-placement={tourCardLayout.placement}
+            style={tourCardLayout.top != null ? { left: `${tourCardLayout.left}px`, top: `${tourCardLayout.top}px`, bottom: 'auto' } : undefined}
+            role="dialog"
+            aria-modal="false"
+            aria-labelledby="tour-step-title"
+          >
             <div className="tour-card-head">
               <span className="tour-step-pill">
                 {language === 'hi' ? `${tourStep + 1} / ${tourSteps.length}` : `Step ${tourStep + 1} of ${tourSteps.length}`}
