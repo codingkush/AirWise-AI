@@ -137,6 +137,20 @@ function getForecastInsight(forecast, language) {
 }
 
 const HI_VALUE_MAP = {
+  // Household member display names (UI-only; stored names stay untouched)
+  You: 'आप',
+  Mother: 'माँ',
+  Child: 'बच्चा',
+  'Elderly parent': 'बुज़ुर्ग अभिभावक',
+  'Aarav (Demo)': 'आरव (डेमो)',
+  'Meera (Demo)': 'मीरा (डेमो)',
+  'Kabir (Demo)': 'कबीर (डेमो)',
+  'Dadi (Demo)': 'दादी (डेमो)',
+  // Relationships
+  Self: 'स्वयं',
+  Parent: 'माता-पिता',
+  Spouse: 'जीवनसाथी',
+  Family: 'परिवार',
   // Outdoor activity
   Low: 'कम',
   Light: 'हल्की',
@@ -153,12 +167,12 @@ const HI_VALUE_MAP = {
   // Indoor equipment
   'No purifier': 'कोई प्यूरीफायर नहीं',
   'Window fan': 'विंडो पंखा',
+  'Window / wall fan only': 'केवल खिड़की / दीवार पंखा',
   'HEPA purifier': 'HEPA प्यूरीफायर',
   'Air conditioner': 'एयर कंडीशनर',
   // Sensitivity
   None: 'कोई नहीं',
   Asthma: 'अस्थमा',
-  Child: 'बच्चा',
   Senior: 'वरिष्ठ',
   Pregnancy: 'गर्भावस्था',
   // Home assessment
@@ -168,19 +182,41 @@ const HI_VALUE_MAP = {
   'Working range hood / exhaust fan': 'चिमनी / एग्जॉस्ट फैन',
   'Outdoor-venting exhaust / chimney': 'बाहर जाने वाला एग्जॉस्ट / चिमनी',
   Limited: 'सीमित',
-  // Common routines
+  // Common routines & individual segments
   'Office commute · Outdoor exercise': 'ऑफिस यात्रा · बाहरी व्यायाम',
   'Mostly at home · Cooking': 'अधिकतर घर पर · रसोई',
   'School · Outdoor activities': 'स्कूल · बाहरी गतिविधियां',
   'Essential outings · Rest at home': 'जरूरी बाहर जाना · घर पर आराम',
+  'Metro + walk · Evening run': 'मेट्रो + पैदल · शाम की दौड़',
+  'Home · Gas & frying': 'घर · गैस और तलना',
+  'School sports · Cricket': 'स्कूल खेल · क्रिकेट',
+  'Morning walk · Rest at home': 'सुबह की सैर · घर पर आराम',
   'Mostly at home': 'अधिकतर घर पर',
   'Office commute': 'ऑफिस यात्रा',
+  'Outdoor exercise': 'बाहरी व्यायाम',
+  Cooking: 'रसोई',
+  School: 'स्कूल',
+  'Outdoor activities': 'बाहरी गतिविधियां',
   'Essential outings': 'केवल जरूरी बाहर जाना',
+  'Rest at home': 'घर पर आराम',
 }
 
-function localizeValue(val, isHi) {
+export function localizeValue(val, isHi) {
   if (!isHi || !val) return val
   return HI_VALUE_MAP[val] || val
+}
+
+export function localizeRoutine(val, isHi) {
+  if (!isHi || !val) return val
+  const trimmed = String(val).trim()
+  if (HI_VALUE_MAP[trimmed]) return HI_VALUE_MAP[trimmed]
+  if (trimmed.includes('·')) {
+    return trimmed
+      .split(/\s*·\s*/)
+      .map((part) => HI_VALUE_MAP[part] || part)
+      .join(' · ')
+  }
+  return trimmed
 }
 
 function getAqiBand(aqi) {

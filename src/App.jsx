@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   ChevronDown,
+  ChevronRight,
   CloudSun,
   Leaf,
   MapPin,
@@ -19,6 +20,7 @@ import {
   X,
   Bookmark,
   Check,
+  Clock,
   Pencil,
   Trash2,
   UserPlus,
@@ -38,6 +40,7 @@ import {
 } from 'lucide-react'
 import './App.css'
 import CustomSelect from './components/CustomSelect.jsx'
+import AtmosphericParticles from './components/AtmosphericParticles.jsx'
 import {
   getGreetingMessage,
   deriveConversationTitle,
@@ -58,6 +61,8 @@ import {
   loadHouseholdMembers,
   normalizeMember,
   buildPersonalizedActionPlan,
+  localizeValue,
+  localizeRoutine,
 } from './data/actionEngine.js'
 import { buildForecastChartModel } from './data/forecastHelpers.js'
 
@@ -331,6 +336,28 @@ function App() {
   const [lastUpdated, setLastUpdated] = useState(null)
   const [locationMessage, setLocationMessage] = useState('')
   const [selectedAction, setSelectedAction] = useState(0)
+  const [expandedActionIndex, setExpandedActionIndex] = useState(0)
+  const [numbersGuideHighlighted, setNumbersGuideHighlighted] = useState(false)
+  const numbersHighlightTimerRef = useRef(null)
+
+  useEffect(() => () => {
+    if (numbersHighlightTimerRef.current) clearTimeout(numbersHighlightTimerRef.current)
+  }, [])
+
+  function handleJumpToNumbersGuide(event) {
+    event.preventDefault()
+    const target = document.getElementById('air-quality-numbers')
+    if (!target) return
+    const reducedMotion = typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState(null, '', '#air-quality-numbers')
+    }
+    setNumbersGuideHighlighted(true)
+    if (numbersHighlightTimerRef.current) clearTimeout(numbersHighlightTimerRef.current)
+    numbersHighlightTimerRef.current = setTimeout(() => setNumbersGuideHighlighted(false), 1600)
+  }
   const [householdProfiles, setHouseholdProfiles] = useState(() => loadHouseholdMembers())
   const [selectedMemberId, setSelectedMemberId] = useState(() => {
     const saved = localStorage.getItem('airwise-selected-member')
@@ -425,6 +452,8 @@ function App() {
   })
   const [tourOpen, setTourOpen] = useState(false)
   const [tourStep, setTourStep] = useState(0)
+  const [indoorInfoOpen, setIndoorInfoOpen] = useState({ assess: false, budget: false })
+  const tourSnapshotRef = useRef({ assistantOpen: false, recentDrawerOpen: false, profileMenuOpen: false })
   const [tourDismissed, setTourDismissed] = useState(() => {
     try {
       return Boolean(localStorage.getItem('airwise-tour-done'))
@@ -469,8 +498,8 @@ function App() {
     if (anyModalOpen && !wasAnyModalOpenRef.current) {
       lastFocusedRef.current = document.activeElement
       requestAnimationFrame(() => {
-        const dialog = document.querySelector('[role="dialog"]')
-        const firstFocusable = dialog?.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+        const dialog = document.querySelector('[role="dialog"][aria-modal="true"]')
+        const firstFocusable = dialog?.querySelector('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
         if (firstFocusable instanceof HTMLElement) {
           firstFocusable.focus()
         }
@@ -483,6 +512,35 @@ function App() {
       lastFocusedRef.current = null
     }
     wasAnyModalOpenRef.current = anyModalOpen
+  }, [anyModalOpen])
+
+  useEffect(() => {
+    if (!anyModalOpen) return undefined
+    function handleModalFocusTrap(event) {
+      if (event.key !== 'Tab') return
+      const dialog = document.querySelector('[role="dialog"][aria-modal="true"]')
+      if (!dialog) return
+      const focusables = [...dialog.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => el instanceof HTMLElement && (el.offsetParent !== null || el === document.activeElement))
+      if (focusables.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey) {
+        if (!dialog.contains(active) || active === first) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (!dialog.contains(active) || active === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener('keydown', handleModalFocusTrap, true)
+    return () => window.removeEventListener('keydown', handleModalFocusTrap, true)
   }, [anyModalOpen])
 
   useEffect(() => {
@@ -501,9 +559,7 @@ function App() {
         setRecentDrawerOpen(false)
         setPrivacyOpen(false)
         if (tourOpen) {
-          localStorage.setItem('airwise-tour-done', 'true')
-          setTourDismissed(true)
-          setTourOpen(false)
+          closeTour()
         }
         if (welcomeOpen) {
           localStorage.setItem('airwise-welcome-done', 'true')
@@ -528,11 +584,20 @@ function App() {
   useEffect(() => {
     if (!tourOpen) return
     const timer = setTimeout(() => {
+      if (tourStep === 8) {
+        const reducedMotion = typeof window !== 'undefined'
+          && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' })
+        return
+      }
+      if (tourStep === 6 || tourStep === 7) return
       const target = document.querySelector('.tour-highlight')
       if (target && typeof target.scrollIntoView === 'function') {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        const reducedMotion = typeof window !== 'undefined'
+          && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
       }
-    }, 40)
+    }, 60)
     return () => clearTimeout(timer)
   }, [tourOpen, tourStep])
 
@@ -606,7 +671,33 @@ function App() {
     if (allowLocation) detectLocation()
   }
 
+  function goToTourStep(nextStep) {
+    setTourStep(nextStep)
+    if (nextStep === 6) {
+      setAssistantOpen(true)
+      setRecentDrawerOpen(false)
+      setProfileMenuOpen(tourSnapshotRef.current.profileMenuOpen)
+    } else if (nextStep === 7) {
+      setAssistantOpen(true)
+      setRecentDrawerOpen(true)
+      setProfileMenuOpen(tourSnapshotRef.current.profileMenuOpen)
+    } else if (nextStep === 8) {
+      setAssistantOpen(tourSnapshotRef.current.assistantOpen)
+      setRecentDrawerOpen(tourSnapshotRef.current.recentDrawerOpen)
+      setProfileMenuOpen(true)
+    } else {
+      setAssistantOpen(tourSnapshotRef.current.assistantOpen)
+      setRecentDrawerOpen(tourSnapshotRef.current.recentDrawerOpen)
+      setProfileMenuOpen(tourSnapshotRef.current.profileMenuOpen)
+    }
+  }
+
   function startTour() {
+    tourSnapshotRef.current = {
+      assistantOpen,
+      recentDrawerOpen,
+      profileMenuOpen: false,
+    }
     setProfileMenuOpen(false)
     setTourStep(0)
     setTourOpen(true)
@@ -618,6 +709,9 @@ function App() {
     } catch {
       // Ignore storage errors
     }
+    setAssistantOpen(tourSnapshotRef.current.assistantOpen)
+    setRecentDrawerOpen(tourSnapshotRef.current.recentDrawerOpen)
+    setProfileMenuOpen(tourSnapshotRef.current.profileMenuOpen)
     setTourDismissed(true)
     setTourOpen(false)
   }
@@ -1609,7 +1703,7 @@ function App() {
           </div>
           <div className="profile-menu-wrap">
             <button
-              className="profile-button"
+              className={`profile-button ${tourOpen && tourStep === 8 ? 'tour-highlight' : ''}`}
               onClick={() => setProfileMenuOpen((open) => !open)}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') {
@@ -1668,11 +1762,12 @@ function App() {
                     key={name}
                     type="button"
                     role="menuitem"
-                    className={profile === name ? 'selected' : ''}
+                    className={`${profile === name ? 'selected' : ''} ${tourOpen && tourStep === 8 ? 'tour-role-highlight' : ''}`.trim()}
                     onClick={() => {
                       setProfile(name)
                       setProfileMenuOpen(false)
                       setSelectedAction(0)
+                      setExpandedActionIndex(0)
                     }}
                   >
                     {name}
@@ -1722,6 +1817,7 @@ function App() {
                 <button
                   type="button"
                   role="menuitem"
+                  className={tourOpen && tourStep === 8 ? 'tour-highlight-sub' : ''}
                   onClick={startTour}
                 >
                   {tourDismissed
@@ -1742,7 +1838,10 @@ function App() {
       </header>
 
       <div className="content">
-        <div className="page-heading">
+        <div className="hero-atmosphere-band">
+          <AtmosphericParticles />
+          <div className="hero-atmosphere-content">
+            <div className="page-heading">
           <div>
             <p className="eyebrow">{ui.overview}</p>
             <h1>{ui.greeting}</h1>
@@ -1889,7 +1988,7 @@ function App() {
             </div>
           </article>
 
-          <article className="card trend-card" aria-labelledby="forecast-card-title">
+          <article className={`card trend-card ${tourOpen && tourStep === 0 ? 'tour-highlight' : ''}`} aria-labelledby="forecast-card-title">
             <div className="card-heading">
               <div>
                 <p className="card-label" id="forecast-card-title">{ui.forecast}</p>
@@ -2057,6 +2156,8 @@ function App() {
             )}
           </article>
         </section>
+          </div>
+        </div>
 
         {(cpcb || cpcbLoading) && (
           <section className={`card cpcb-card ${cpcb?.available ? 'available' : 'unavailable'} ${tourOpen && tourStep === 1 ? 'tour-highlight' : ''}`} aria-label={language === 'hi' ? 'आधिकारिक CPCB स्टेशन डेटा' : 'Official CPCB station observation'}>
@@ -2141,7 +2242,7 @@ function App() {
           </section>
         )}
 
-        <section className="pollutants-grid">
+        <section className={`pollutants-grid ${tourOpen && tourStep === 1 ? 'tour-highlight' : ''}`}>
           {pollutantCards.map(({ id, label, value, unit, color, Icon }) => {
             const severity = getPollutantSeverity(id, value, language)
             const infoLabel = language === 'hi' ? `${label} के बारे में जानें` : `Learn about ${label}`
@@ -2178,6 +2279,17 @@ function App() {
           })}
         </section>
 
+        <div className="pollutants-guide-link-row">
+          <a
+            href="#air-quality-numbers"
+            className="pollutants-guide-link"
+            onClick={handleJumpToNumbersGuide}
+          >
+            <BookOpen size={14} aria-hidden="true" />
+            <span>{language === 'hi' ? 'इन आंकड़ों का क्या मतलब है?' : 'What do these numbers mean?'}</span>
+          </a>
+        </div>
+
         <section className="lower-grid">
           <article className={`card action-center-card ${tourOpen && tourStep === 2 ? 'tour-highlight' : ''}`}>
             <div className="card-heading">
@@ -2185,7 +2297,9 @@ function App() {
                 <p className="card-label">{language === 'hi' ? 'आपकी हवा गुणवत्ता कार्य योजना' : 'Your Air Quality Action Plan'}</p>
                 <p className="location">
                   {selectedMemberProfile
-                    ? (language === 'hi' ? `${selectedMemberProfile.name} के लिए व्यक्तिगत सलाह` : `Personalized plan for ${selectedMemberProfile.name}`)
+                    ? (language === 'hi'
+                        ? `${localizeValue(selectedMemberProfile.name, true)} के लिए व्यक्तिगत सलाह`
+                        : `Personalized plan for ${selectedMemberProfile.name}`)
                     : (language === 'hi' ? 'सामान्य घरेलू सलाह' : 'General household guidance')}
                 </p>
               </div>
@@ -2194,48 +2308,58 @@ function App() {
                   <UserPlus size={13} />
                   <span>{language === 'hi' ? 'सदस्य जोड़ें' : 'Add member'}</span>
                 </button>
-                <span className="spark-badge"><Sparkles size={14} /> {selectedMemberProfile?.name || (language === 'hi' ? 'परिवार' : 'Household')} · AQI {air.aqi ?? '--'}</span>
+                <span className="spark-badge">
+                  <Sparkles size={14} />{' '}
+                  {selectedMemberProfile
+                    ? localizeValue(selectedMemberProfile.name, language === 'hi')
+                    : (language === 'hi' ? 'परिवार' : 'Household')} · AQI {air.aqi ?? '--'}
+                </span>
               </div>
             </div>
             {activeHouseholdList.length > 0 ? (
               <div className="household-strip">
-                {activeHouseholdList.map((member) => (
-                  <div
-                    key={member.id}
-                    className={`household-card ${selectedMemberProfile?.id === member.id ? 'selected' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      className="household-select-btn"
-                      onClick={() => {
-                        if (demoMode) {
-                          setDemoSelectedId(member.id)
-                        } else {
-                          setSelectedMemberId(member.id)
-                          setProfile(member.role)
-                        }
-                        setSelectedAction(0)
-                      }}
+                {activeHouseholdList.map((member) => {
+                  const displayName = localizeValue(member.name, language === 'hi')
+                  const displayRoutine = localizeRoutine(member.routine || member.detail, language === 'hi')
+                  return (
+                    <div
+                      key={member.id}
+                      className={`household-card ${selectedMemberProfile?.id === member.id ? 'selected' : ''}`}
                     >
-                      <span>{member.name[0]}</span>
-                      <div>
-                        <strong>{member.name}</strong>
-                        <small>{member.routine || member.detail}</small>
-                      </div>
-                    </button>
-                    {!demoMode && (
                       <button
                         type="button"
-                        className="household-edit-btn"
-                        aria-label={`Edit ${member.name}`}
-                        title={language === 'hi' ? `${member.name} संपादित करें` : `Edit ${member.name}`}
-                        onClick={(event) => openEditMemberModal(member, event)}
+                        className="household-select-btn"
+                        onClick={() => {
+                          if (demoMode) {
+                            setDemoSelectedId(member.id)
+                          } else {
+                            setSelectedMemberId(member.id)
+                            setProfile(member.role)
+                          }
+                          setSelectedAction(0)
+                      setExpandedActionIndex(0)
+                        }}
                       >
-                        <Pencil size={12} />
+                        <span>{displayName[0]}</span>
+                        <div>
+                          <strong>{displayName}</strong>
+                          <small>{displayRoutine}</small>
+                        </div>
                       </button>
-                    )}
-                  </div>
-                ))}
+                      {!demoMode && (
+                        <button
+                          type="button"
+                          className="household-edit-btn"
+                          aria-label={language === 'hi' ? `${displayName} संपादित करें` : `Edit ${displayName}`}
+                          title={language === 'hi' ? `${displayName} संपादित करें` : `Edit ${displayName}`}
+                          onClick={(event) => openEditMemberModal(member, event)}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             ) : (
               <div className="household-empty">
@@ -2250,6 +2374,41 @@ function App() {
                 </button>
               </div>
             )}
+
+            <div className="daily-progress-panel" aria-label={ui.impact}>
+              <div className="daily-progress-row">
+                <div className="daily-progress-left">
+                  <span className="daily-progress-title">{ui.impact}</span>
+                  <span className="daily-progress-metric">
+                    <strong>{progress}</strong> {language === 'hi' ? 'पूर्ण कार्य' : 'Completed'}
+                  </span>
+                </div>
+                <div className="daily-progress-center">
+                  <div
+                    className="impact-bar"
+                    role="progressbar"
+                    aria-valuenow={completionPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={ui.progress}
+                  >
+                    <div className="impact-bar-fill" style={{ width: `${completionPercent}%` }} />
+                  </div>
+                  <span className="impact-score">{completionPercent}%</span>
+                </div>
+                <div className="daily-progress-right">
+                  <span className="daily-progress-metric">
+                    <strong>{actionCenter.length - progress}</strong> {language === 'hi' ? 'शेष कार्य' : 'Remaining'}
+                  </span>
+                </div>
+              </div>
+              <small className="daily-progress-note">
+                {language === 'hi'
+                  ? 'व्यक्तिगत कार्य पूर्णता ट्रैकिंग (कोई मापा गया उत्सर्जन दावा नहीं)'
+                  : 'Personal action completion tracking (no measured emission claim).'}
+              </small>
+            </div>
+
             <p className="action-helper-note">
               {language === 'hi'
                 ? 'दैनिक प्रगति अपडेट करने के लिए किसी कार्य को पूरा करने के बाद गोले पर टैप करें।'
@@ -2258,86 +2417,119 @@ function App() {
             <div className="action-center-list">
               {actionCenter.map((action, index) => {
                 const isDone = Boolean(completed[index])
+                const isExpanded = expandedActionIndex === index
+                const panelId = `action-details-${action.id}`
+                const triggerId = `action-trigger-${action.id}`
                 const priorityLabel = language === 'hi'
                   ? ({ high: 'उच्च प्राथमिकता', medium: 'मध्यम', low: 'सामान्य' }[action.priority] || 'मध्यम')
                   : ({ high: 'High priority', medium: 'Medium', low: 'Low' }[action.priority] || 'Medium')
+                const evidenceParts = [...new Set(
+                  String(action.evidence || '')
+                    .split(/\s+·\s+/)
+                    .map((part) => part.trim())
+                    .filter(Boolean),
+                )]
                 return (
-                  <article key={action.id} className={`action-center-item ${isDone ? 'done' : ''}`}>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={isDone}
-                      className="action-check"
-                      aria-label={isDone
-                        ? (language === 'hi' ? `"${action.title}" को अपूर्ण चिह्नित करें` : `Mark "${action.title}" as incomplete`)
-                        : (language === 'hi' ? `"${action.title}" को पूर्ण चिह्नित करें` : `Mark "${action.title}" as completed`)}
-                      onClick={() => setMemberProgress((old) => {
-                        const existing = old[activeMemberKey]
-                        const nextMap = existing && typeof existing === 'object' && !Array.isArray(existing)
-                          ? { ...existing }
-                          : Object.fromEntries(
-                              actionCenter.map((act, idx) => [
-                                act.signature || act.id,
-                                Array.isArray(existing) ? Boolean(existing[idx]) : false,
-                              ]),
-                            )
-                        const sig = action.signature || action.id
-                        nextMap[sig] = !isDone
-                        return { ...old, [activeMemberKey]: nextMap }
-                      })}
-                    >
-                      {isDone ? <Check size={13} strokeWidth={2.6} /> : index + 1}
-                    </button>
-                    <div className="action-center-copy">
-                      <div className="action-title-row">
-                        <strong>{action.title}</strong>
+                  <article key={action.id} className={`action-center-item priority-${action.priority} ${isDone ? 'done' : ''} ${isExpanded ? 'expanded' : ''}`}>
+                    <div className="action-card-header">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={isDone}
+                        className="action-check"
+                        aria-label={isDone
+                          ? (language === 'hi' ? `"${action.title}" को अपूर्ण चिह्नित करें` : `Mark "${action.title}" as incomplete`)
+                          : (language === 'hi' ? `"${action.title}" को पूर्ण चिह्नित करें` : `Mark "${action.title}" as completed`)}
+                        onClick={() => setMemberProgress((old) => {
+                          const existing = old[activeMemberKey]
+                          const nextMap = existing && typeof existing === 'object' && !Array.isArray(existing)
+                            ? { ...existing }
+                            : Object.fromEntries(
+                                actionCenter.map((act, idx) => [
+                                  act.signature || act.id,
+                                  Array.isArray(existing) ? Boolean(existing[idx]) : false,
+                                ]),
+                              )
+                          const sig = action.signature || action.id
+                          nextMap[sig] = !isDone
+                          return { ...old, [activeMemberKey]: nextMap }
+                        })}
+                      >
+                        {isDone ? <Check size={14} strokeWidth={2.6} /> : index + 1}
+                      </button>
+                      <h3 className="action-card-title">{action.title}</h3>
+                      <div className="action-card-badges">
                         <span className={`priority-badge ${action.priority}`}>{priorityLabel}</span>
                         {isDone && (
                           <span className="action-done-badge">{language === 'hi' ? 'पूर्ण' : 'Completed'}</span>
                         )}
                       </div>
-                      <p>{action.what}</p>
-                      <small><b>{language === 'hi' ? 'क्यों:' : 'Why:'}</b> {action.why}</small>
-                      <small className="action-evidence"><b>{language === 'hi' ? 'आधार:' : 'Supporting data:'}</b> {action.evidence}</small>
                     </div>
-                    <div className="action-time">
-                      <span>{language === 'hi' ? 'कब करें' : 'When'}</span>
-                      <strong>{action.when}</strong>
+
+                    <p className="action-card-what">{action.what}</p>
+
+                    <div className="action-card-toggle-row">
+                      <button
+                        type="button"
+                        id={triggerId}
+                        className="action-accordion-trigger"
+                        aria-expanded={isExpanded}
+                        aria-controls={panelId}
+                        onClick={() => setExpandedActionIndex((curr) => (curr === index ? null : index))}
+                      >
+                        <span>
+                          {isExpanded
+                            ? (language === 'hi' ? 'विवरण छुपाएं' : 'Hide details')
+                            : (language === 'hi' ? 'विवरण देखें' : 'View details')}
+                        </span>
+                        <ChevronRight size={15} className="action-chevron" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div
+                      id={panelId}
+                      role="region"
+                      aria-labelledby={triggerId}
+                      aria-hidden={!isExpanded}
+                      className="action-accordion-panel"
+                    >
+                      <div className="action-accordion-inner">
+                        <div className="action-why-box">
+                          <span className="action-why-label">{language === 'hi' ? 'यह क्यों ज़रूरी है' : 'Why this matters'}</span>
+                          <p>{action.why}</p>
+                        </div>
+
+                        {evidenceParts.length > 0 && (
+                          <div className="action-evidence-box">
+                            <span className="action-evidence-label">
+                              <Info size={13} aria-hidden="true" />
+                              <span>{language === 'hi' ? 'आधार डेटा' : 'Supporting data'}</span>
+                            </span>
+                            <div className="action-evidence-chips">
+                              {evidenceParts.map((part, partIdx) => (
+                                <span key={`${action.id}-ev-${partIdx}`} className="action-data-chip">{part}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="action-card-footer">
+                          <Clock size={14} aria-hidden="true" />
+                          <span className="action-time-label">{language === 'hi' ? 'कब करें' : 'Best timing'}</span>
+                          <strong>{action.when}</strong>
+                        </div>
+                      </div>
                     </div>
                   </article>
                 )
               })}
             </div>
           </article>
-
-          <article className="card impact-card">
-            <div className="card-heading">
-              <div>
-                <p className="card-label">{ui.impact}</p>
-                <p className="location">{ui.progress}</p>
-              </div>
-              <span className="impact-score">{completionPercent}%</span>
-            </div>
-            <div className="impact-progress-block">
-              <div className="impact-bar" role="progressbar" aria-valuenow={completionPercent} aria-valuemin={0} aria-valuemax={100} aria-label={ui.progress}>
-                <div className="impact-bar-fill" style={{ width: `${completionPercent}%` }} />
-              </div>
-              <small className="impact-bar-note">
-                {language === 'hi'
-                  ? 'व्यक्तिगत कार्य पूर्णता ट्रैकिंग (कोई मापा गया उत्सर्जन दावा नहीं)'
-                  : 'Personal action completion tracking (no measured emission claim)'}
-              </small>
-            </div>
-            <div className="impact-stats">
-              <div><strong>{progress}</strong><small>{language === 'hi' ? 'पूर्ण कार्य' : 'Completed'}</small></div>
-              <div><strong>{actionCenter.length - progress}</strong><small>{language === 'hi' ? 'शेष कार्य' : 'Remaining'}</small></div>
-            </div>
-          </article>
         </section>
       </div>
 
       <section className="utility-grid">
-        <article className="card indoor-coach-card">
+        <article className={`card indoor-coach-card ${tourOpen && (tourStep === 3 || tourStep === 4) ? 'tour-highlight' : ''}`}>
           <div className="card-heading">
             <div>
               <p className="card-label">{language === 'hi' ? 'घर की हवा सुधारें' : 'Improve your indoor air'}</p>
@@ -2346,22 +2538,85 @@ function App() {
             <House size={18} />
           </div>
           <div className="coach-options">
-            <button type="button" onClick={() => setHomeAssessmentOpen(true)}>
-              <strong>{language === 'hi' ? 'सटीक घर का आकलन' : 'Assess my home'}</strong>
-              <small>
-                {homeAssessment.completed
-                  ? (language === 'hi' ? `${homeAssessment.rooms} · आकलन सहेजा गया` : `${homeAssessment.rooms} · Assessment saved`)
-                  : (language === 'hi' ? 'कमरे, खाना और वेंटिलेशन' : 'Rooms, cooking and ventilation')}
-              </small>
-            </button>
-            <button type="button" onClick={() => setLowBudgetOpen(true)}>
-              <strong>{language === 'hi' ? 'कम बजट विकल्प' : 'Low-budget options'}</strong>
-              <small>
-                {language === 'hi'
-                  ? 'घर की हवा सुधारने के किफायती तरीके'
-                  : 'Affordable ways without a purifier'}
-              </small>
-            </button>
+            <div className={`coach-option-card ${tourOpen && tourStep === 3 ? 'tour-highlight-sub' : ''}`}>
+              <button
+                type="button"
+                className="coach-what-trigger"
+                aria-expanded={indoorInfoOpen.assess}
+                aria-controls="indoor-info-assess"
+                onClick={() => setIndoorInfoOpen((old) => ({ ...old, assess: !old.assess }))}
+              >
+                <span>{language === 'hi' ? 'इसमें क्या मिलेगा?' : 'What will I get?'}</span>
+                <ChevronRight size={13} className={indoorInfoOpen.assess ? 'rotated' : ''} aria-hidden="true" />
+              </button>
+              {indoorInfoOpen.assess && (
+                <div id="indoor-info-assess" className="coach-what-body">
+                  <p>
+                    {language === 'hi'
+                      ? 'कमरे, वेंटिलेशन, खाना पकाने का ईंधन, एग्जॉस्ट, प्यूरीफायर और धुएं के 6 छोटे सवालों के जवाब देकर अपने घर के लिए सहेजी गई सलाह पाएं।'
+                      : 'Answer 6 quick questions on rooms, ventilation, cooking fuel, exhaust, purifier, and smoke sources to get tailored indoor steps saved in this browser.'}
+                  </p>
+                  <p className="coach-how-to-start">
+                    <strong>{language === 'hi' ? 'कैसे शुरू करें:' : 'How to start:'}</strong>{' '}
+                    {language === 'hi'
+                      ? 'अपना आकलन शुरू करने के लिए नीचे "सटीक घर का आकलन" बटन पर क्लिक करें।'
+                      : 'Click the "Assess my home" button below to begin your assessment.'}
+                  </p>
+                </div>
+              )}
+              <button
+                type="button"
+                className="coach-option-btn"
+                onClick={() => setHomeAssessmentOpen(true)}
+              >
+                <strong>{language === 'hi' ? 'सटीक घर का आकलन' : 'Assess my home'}</strong>
+                <small>
+                  {homeAssessment.completed
+                    ? (language === 'hi' ? `${homeAssessment.rooms} · आकलन सहेजा गया` : `${homeAssessment.rooms} · Assessment saved`)
+                    : (language === 'hi' ? 'कमरे, खाना और वेंटिलेशन' : 'Rooms, cooking and ventilation')}
+                </small>
+              </button>
+            </div>
+
+            <div className={`coach-option-card ${tourOpen && tourStep === 4 ? 'tour-highlight-sub' : ''}`}>
+              <button
+                type="button"
+                className="coach-what-trigger"
+                aria-expanded={indoorInfoOpen.budget}
+                aria-controls="indoor-info-budget"
+                onClick={() => setIndoorInfoOpen((old) => ({ ...old, budget: !old.budget }))}
+              >
+                <span>{language === 'hi' ? 'इसमें क्या मिलेगा?' : 'What will I get?'}</span>
+                <ChevronRight size={13} className={indoorInfoOpen.budget ? 'rotated' : ''} aria-hidden="true" />
+              </button>
+              {indoorInfoOpen.budget && (
+                <div id="indoor-info-budget" className="coach-what-body">
+                  <p>
+                    {language === 'hi'
+                      ? 'बिना प्यूरीफायर के मुफ्त व कम-खर्च उपाय देखें, "सभी / बाकी / सहेजे गए" से फ़िल्टर करें, और पूरे किए गए कदम ट्रैक करें।'
+                      : 'Browse practical zero- and low-cost steps (no purifier needed) with cost/priority badges, filter by All, To do, or Saved, and track actions you complete.'}
+                  </p>
+                  <p className="coach-how-to-start">
+                    <strong>{language === 'hi' ? 'कैसे शुरू करें:' : 'How to start:'}</strong>{' '}
+                    {language === 'hi'
+                      ? 'किफायती उपाय देखने के लिए नीचे "कम बजट विकल्प" बटन पर क्लिक करें।'
+                      : 'Click the "Low-budget options" button below to explore affordable actions.'}
+                  </p>
+                </div>
+              )}
+              <button
+                type="button"
+                className="coach-option-btn"
+                onClick={() => setLowBudgetOpen(true)}
+              >
+                <strong>{language === 'hi' ? 'कम बजट विकल्प' : 'Low-budget options'}</strong>
+                <small>
+                  {language === 'hi'
+                    ? 'घर की हवा सुधारने के किफायती तरीके'
+                    : 'Affordable ways without a purifier'}
+                </small>
+              </button>
+            </div>
           </div>
           <div className="indoor-guidance">
             <p><b>{language === 'hi' ? 'अभी:' : 'Now:'}</b> {language === 'hi' ? 'खिड़की बंद रखें और रसोई का धुआँ निकालें।' : 'Keep windows closed and remove kitchen smoke.'}</p>
@@ -2369,7 +2624,7 @@ function App() {
           </div>
         </article>
 
-        <article className="card decision-card">
+        <article className={`card decision-card ${tourOpen && tourStep === 5 ? 'tour-highlight' : ''}`}>
           <div className="card-heading">
             <div>
               <p className="card-label">{language === 'hi' ? 'स्मार्ट विकल्प तुलना' : 'Smart choice comparison'}</p>
@@ -2428,7 +2683,11 @@ function App() {
       </section>
 
       <div className="content educational-content">
-        <section className="card numbers-guide-card" aria-labelledby="numbers-guide-title">
+        <section
+          id="air-quality-numbers"
+          className={`card numbers-guide-card ${numbersGuideHighlighted ? 'guide-highlighted' : ''}`}
+          aria-labelledby="numbers-guide-title"
+        >
           <div className="numbers-guide-head">
             <BookOpen size={16} />
             <h2 id="numbers-guide-title">{numbersGuide.title}</h2>
@@ -3215,43 +3474,83 @@ function App() {
         const tourSteps = language === 'hi'
           ? [
               {
-                title: 'वर्तमान वायु गुणवत्ता (मॉडल)',
-                body: 'यह स्कोर Open-Meteo CAMS द्वारा मॉडल किया गया US AQI और गंभीरता स्तर दिखाता है—यह आधिकारिक CPCB ग्राउंड स्टेशन माप से अलग है।',
+                title: 'वर्तमान वायु गुणवत्ता और पूर्वानुमान',
+                body: 'ऊपर बाईं ओर Open-Meteo CAMS द्वारा मॉडल किया गया US AQI और दाईं ओर अगले घंटों का पूर्वानुमान दिखता है। यह आधिकारिक CPCB ग्राउंड माप से अलग है।',
               },
               {
-                title: 'आधिकारिक CPCB स्टेशन माप',
-                body: 'नज़दीकी आधिकारिक CPCB स्टेशन वास्तविक मापे गए प्रदूषक (PM2.5, PM10 आदि) दिखाते हैं। यदि 16–24 घंटे का इतिहास उपलब्ध न हो, तो भारतीय राष्ट्रीय AQI गणना नहीं की जाती।',
+                title: 'आधिकारिक CPCB और प्रमुख प्रदूषक',
+                body: 'उपलब्ध होने पर नज़दीकी CPCB स्टेशन वास्तविक माप दिखाता है। नीचे 6 प्रदूषक कार्ड हैं—किसी भी शब्द को समझने के लिए "इन आंकड़ों का क्या मतलब है?" पर क्लिक करें।',
               },
               {
-                title: 'परिवार और दैनिक कार्य योजना',
-                body: 'अपनी कार्य योजना देखने के लिए कोई सदस्य चुनें या जोड़ें। गोले पर टैप करके आज की प्रगति अपडेट करें—यह कार्य पूर्णता ट्रैक करता है, मापा गया प्रदूषण घटाव नहीं।',
+                title: 'परिवार, दैनिक प्रगति और कार्य योजना',
+                body: 'सदस्य चुनें या जोड़ें, "विवरण देखें" से कारण और समय खोलें, और गोले पर टैप करके आज की प्रगति अपडेट करें (यह कार्य पूर्णता ट्रैक करता है)।',
               },
               {
-                title: 'AirWise AI सहायक',
-                body: 'नीचे दाईं ओर दिए बटन से कभी भी AI सहायक खोलें या छोटा करें। आपकी स्वास्थ्य संवेदनशीलता जानकारी ब्राउज़र में स्थानीय रहती है और केवल आपके चुनने पर ही साझा होती है।',
+                title: 'घर की हवा सुधारें — घर का आकलन',
+                body: 'अपने घर की हवा के लिए "सटीक घर का आकलन" पर क्लिक करें। यहाँ कमरे, वेंटिलेशन, रसोई ईंधन और धुएं के स्रोत सहेजकर व्यक्तिगत सलाह पाएं।',
+              },
+              {
+                title: 'घर की हवा सुधारें — कम बजट विकल्प',
+                body: 'बिना प्यूरीफायर के सस्ते व व्यावहारिक उपाय देखने के लिए "कम बजट विकल्प" खोलें। आप उपायों को पूर्ण या सहेजा गया के रूप में फ़िल्टर कर सकते हैं।',
+              },
+              {
+                title: 'स्मार्ट विकल्प और वायु गुणवत्ता 101',
+                body: 'यात्रा या व्यायाम के सुरक्षित विकल्पों की तुलना करें, और नीचे "अपने वायु-गुणवत्ता नंबरों को समझें" व "वायु गुणवत्ता 101" से आसान भाषा में सीखें।',
+              },
+              {
+                title: 'AirWise AI सहायक (लाइव चैट)',
+                body: 'हमने आपके लिए AI सहायक खोला है। नीचे बॉक्स में AQI, प्रदूषक, पूर्वानुमान या स्वास्थ्य-सजग सुझाव पूछें और भेजें (स्वास्थ्य साझाकरण केवल आपकी अनुमति से)।',
+              },
+              {
+                title: 'पिछली बातचीत का इतिहास',
+                body: 'ऊपर घड़ी (इतिहास) आइकन से पिछली बातचीत कभी भी खोलें, किसी भी पुराने चैट पर क्लिक करके उसे वहीं से जारी रखें, या "सभी देखें" से पूरा इतिहास प्रबंधित करें।',
+              },
+              {
+                title: 'प्रोफ़ाइल मेनू, भूमिकाएं और टूर',
+                body: 'हमने ऊपर प्रोफ़ाइल मेनू खोला है। अपनी भूमिका बदलने के लिए Family, Student, Mother, Office या Senior चुनें, "अपना सेटअप चुनें" खोलें, या टूर दोबारा देखने के लिए "मार्गदर्शित टूर फिर से देखें" पर क्लिक करें।',
               },
             ]
           : [
               {
-                title: 'Current Air Quality (Modelled)',
-                body: 'Shows your current US AQI and severity category modelled by Open-Meteo CAMS—kept clearly separate from official CPCB ground-station observations.',
+                title: 'Current Air Quality & Hourly Forecast',
+                body: 'Left shows your current US AQI modelled by Open-Meteo CAMS; right previews upcoming hours. Modelled estimates stay clearly separate from official CPCB measurements.',
               },
               {
-                title: 'Official CPCB Station Observation',
-                body: 'When nearby, official CPCB stations show measured ground pollutants (PM2.5, PM10, etc.). Official Indian NAQI is not calculated when 16–24h averaging history is unavailable.',
+                title: 'Official CPCB & Pollutant Breakdown',
+                body: 'When nearby, CPCB shows measured ground readings. Below are 6 pollutant cards—click any (i) button or "What do these numbers mean?" to learn what each metric means.',
               },
               {
-                title: 'Household & Personalized Action Plan',
-                body: 'Select or add a household member to tailor daily steps. Tap circles to mark actions done—Your daily progress tracks completed actions, not measured pollution reduction.',
+                title: 'Household, Daily Progress & Action Plan',
+                body: 'Switch or add household members, expand "View details" for why and timing, and tap circles to track completed actions (without claiming measured emission drops).',
+              },
+              {
+                title: 'Improve Indoor Air — Assess My Home',
+                body: 'Click "Assess my home" to enter your rooms, ventilation, cooking fuel, and indoor smoke sources. AirWise tailors indoor steps to your actual home setup.',
+              },
+              {
+                title: 'Improve Indoor Air — Low-Budget Options',
+                body: 'Click "Low-budget options" for practical, affordable steps without an air purifier. Filter recommendations and mark actions as Done or Saved.',
+              },
+              {
+                title: 'Smart Choice & Air Quality 101',
+                body: 'Compare commute and exercise options in Smart Choice, then scroll down to Understanding Your Numbers and Air Quality 101 for plain-language guides.',
               },
               {
                 title: 'AirWise AI Assistant',
-                body: 'Open or minimize the assistant anytime using the bottom-right launcher. Health sensitivities stay local in your browser unless you explicitly opt in to share them.',
+                body: 'We opened the assistant for you—type questions about AQI, pollutants, forecasts, or household actions below and press Send. Health sharing stays off unless you opt in.',
+              },
+              {
+                title: 'Conversation History',
+                body: 'Use the History icon in the assistant header to browse past chats, click any saved thread to reopen and continue it, or open "View all" to manage your history.',
+              },
+              {
+                title: 'Profile Menu, Roles & Tour Replay',
+                body: 'We opened the Profile menu above. Select Family, Student, Mother, Office, or Senior to switch your role, open "Personalize setup", or click "Replay guided tour" anytime to restart this guide.',
               },
             ]
         const currentStep = tourSteps[tourStep] || tourSteps[0]
         return (
-          <aside className={`tour-card ${tourStep === 3 ? 'step-assistant' : ''}`} role="dialog" aria-modal="false" aria-labelledby="tour-step-title">
+          <aside className={`tour-card ${tourStep === 6 || tourStep === 7 ? 'step-assistant' : ''}`} role="dialog" aria-modal="false" aria-labelledby="tour-step-title">
             <div className="tour-card-head">
               <span className="tour-step-pill">
                 {language === 'hi' ? `${tourStep + 1} / ${tourSteps.length}` : `Step ${tourStep + 1} of ${tourSteps.length}`}
@@ -3276,7 +3575,7 @@ function App() {
                   type="button"
                   className="tour-nav-btn"
                   disabled={tourStep === 0}
-                  onClick={() => setTourStep((s) => Math.max(0, s - 1))}
+                  onClick={() => goToTourStep(Math.max(0, tourStep - 1))}
                 >
                   {language === 'hi' ? 'पीछे' : 'Back'}
                 </button>
@@ -3284,7 +3583,7 @@ function App() {
                   <button
                     type="button"
                     className="tour-primary-btn"
-                    onClick={() => setTourStep((s) => Math.min(tourSteps.length - 1, s + 1))}
+                    onClick={() => goToTourStep(Math.min(tourSteps.length - 1, tourStep + 1))}
                   >
                     {language === 'hi' ? 'आगे' : 'Next'}
                   </button>
@@ -3300,7 +3599,7 @@ function App() {
       })()}
 
       {assistantOpen ? (
-        <aside className={`assistant ${tourOpen && tourStep === 3 ? 'tour-highlight' : ''}`}>
+        <aside className={`assistant ${tourOpen && tourStep === 6 ? 'tour-highlight' : ''}`}>
           <div className="assistant-header">
             <div className="assistant-title"><span><Sparkles size={16} /></span><div><strong>AirWise Assistant</strong><small><i /> {isThinking ? (language === 'hi' ? 'जवाब खोजा जा रहा है' : 'Finding the best answer') : (language === 'hi' ? 'ऑनलाइन' : 'Online')}</small></div></div>
             <div className="assistant-controls">
@@ -3315,7 +3614,7 @@ function App() {
               </button>
               <button
                 type="button"
-                className={`assistant-icon-btn ${recentDrawerOpen ? 'active' : ''}`}
+                className={`assistant-icon-btn ${recentDrawerOpen ? 'active' : ''} ${tourOpen && tourStep === 7 ? 'tour-highlight-sub' : ''}`}
                 onClick={() => setRecentDrawerOpen((open) => !open)}
                 aria-label={language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}
                 title={language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}
@@ -3323,16 +3622,26 @@ function App() {
               >
                 <History size={15} />
               </button>
-              <button className="assistant-minimize" onClick={() => setAssistantOpen(false)} aria-label="Minimize assistant" title="Minimize assistant">
+              <button
+                className="assistant-minimize"
+                onClick={() => setAssistantOpen(false)}
+                aria-label={language === 'hi' ? 'सहायक छोटा करें' : 'Minimize assistant'}
+                title={language === 'hi' ? 'सहायक छोटा करें' : 'Minimize assistant'}
+              >
                 <Minus size={16} />
               </button>
-              <button className="assistant-close" onClick={() => { startNewConversation(); setAssistantOpen(false) }} aria-label="Close and reset assistant" title="Close assistant">
+              <button
+                className="assistant-close"
+                onClick={() => { startNewConversation(); setAssistantOpen(false) }}
+                aria-label={language === 'hi' ? 'सहायक बंद करें और रीसेट करें' : 'Close and reset assistant'}
+                title={language === 'hi' ? 'सहायक बंद करें' : 'Close assistant'}
+              >
                 <X size={16} strokeWidth={2.5} />
               </button>
             </div>
           </div>
           {recentDrawerOpen && (
-            <div className="recent-history-panel" role="region" aria-label={language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}>
+            <div className={`recent-history-panel ${tourOpen && tourStep === 7 ? 'tour-highlight-sub' : ''}`} role="region" aria-label={language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}>
               <div className="recent-history-head">
                 <strong>{language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}</strong>
                 <button type="button" onClick={() => { setRecentDrawerOpen(false); setAllHistoryOpen(true) }}>
@@ -3408,24 +3717,46 @@ function App() {
               </div>
             )}
           <div className="quick-prompts">
-            <button onClick={() => setQuestion(profile === 'Mother' ? 'How can I cook safely today?' : profile === 'Office' ? 'How should I handle my office commute?' : profile === 'Student' ? 'Is it safe for me to attend sports class?' : 'What should I do indoors today?')}>
+            <button onClick={() => setQuestion(
+              language === 'hi'
+                ? (profile === 'Mother'
+                    ? 'आज मैं सुरक्षित तरीके से खाना कैसे बना सकती हूँ?'
+                    : profile === 'Office'
+                      ? 'आज ऑफिस जाते समय प्रदूषण से कैसे बचूं?'
+                      : profile === 'Student'
+                        ? 'क्या आज मेरे लिए बाहर खेल की कक्षा में जाना सुरक्षित है?'
+                        : 'आज मुझे घर के अंदर क्या सावधानी रखनी चाहिए?')
+                : (profile === 'Mother'
+                    ? 'How can I cook safely today?'
+                    : profile === 'Office'
+                      ? 'How should I handle my office commute?'
+                      : profile === 'Student'
+                        ? 'Is it safe for me to attend sports class?'
+                        : 'What should I do indoors today?'),
+            )}>
               {language === 'hi'
                 ? (profile === 'Mother' ? 'खाना बनाना सुरक्षित?' : profile === 'Office' ? 'ऑफिस जाना?' : profile === 'Student' ? 'खेल की कक्षा?' : 'घर के अंदर')
                 : (profile === 'Mother' ? 'Cooking safely?' : profile === 'Office' ? 'Commute plan?' : profile === 'Student' ? 'Sports class?' : 'Indoor plan')}
             </button>
-            <button onClick={() => setQuestion(profile === 'Senior' ? 'What symptoms should I watch for?' : 'How should I ventilate my home?')}>
-              {profile === 'Senior' ? 'Health watch' : 'Indoor tips'}
+            <button onClick={() => setQuestion(
+              language === 'hi'
+                ? (profile === 'Senior' ? 'प्रदूषण के किन लक्षणों पर ध्यान देना चाहिए?' : 'आज घर के अंदर हवा और वेंटिलेशन कैसे संभालें?')
+                : (profile === 'Senior' ? 'What symptoms should I watch for?' : 'How should I ventilate my home?'),
+            )}>
+              {language === 'hi'
+                ? (profile === 'Senior' ? 'लक्षण निगरानी' : 'घर के अंदर सुझाव')
+                : (profile === 'Senior' ? 'Health watch' : 'Indoor tips')}
             </button>
           </div>
           <form className="chat-form" onSubmit={submitQuestion}>
             <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={language === 'hi' ? 'हवा की गुणवत्ता पूछें...' : 'Ask about air quality...'} disabled={isThinking} />
-            <button aria-label={isThinking ? 'Waiting for response' : 'Send message'} disabled={isThinking}>
+            <button aria-label={language === 'hi' ? (isThinking ? 'उत्तर की प्रतीक्षा है' : 'संदेश भेजें') : (isThinking ? 'Waiting for response' : 'Send message')} disabled={isThinking}>
               {isThinking ? <span className="send-spinner" /> : <Send size={16} />}
             </button>
           </form>
         </aside>
       ) : (
-        <button className={`assistant-fab ${tourOpen && tourStep === 3 ? 'tour-highlight' : ''}`} onClick={() => setAssistantOpen(true)} aria-label="Open assistant"><MessageCircle size={21} /></button>
+        <button className={`assistant-fab ${tourOpen && tourStep === 6 ? 'tour-highlight' : ''}`} onClick={() => setAssistantOpen(true)} aria-label={language === 'hi' ? 'AI सहायक खोलें' : 'Open assistant'}><MessageCircle size={21} /></button>
       )}
     </main>
   )

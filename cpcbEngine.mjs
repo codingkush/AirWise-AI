@@ -263,6 +263,54 @@ export function selectNearestCpcbStation(records, lat, lon, nowMs = Date.now()) 
   }
 }
 
+const DNS_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'ENODATA', 'ESERVFAIL'])
+const TIMEOUT_CODES = new Set(['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'])
+const RESET_CODES = new Set(['ECONNRESET', 'ECONNABORTED', 'EPIPE', 'UND_ERR_SOCKET'])
+const REFUSED_CODES = new Set(['ECONNREFUSED'])
+const UNREACHABLE_CODES = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'EHOSTDOWN', 'ENETDOWN'])
+const TLS_CODES = new Set([
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'CERT_HAS_EXPIRED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'HOSTNAME_MISMATCH',
+])
+
+export function classifyCpcbError(error) {
+  const errorName = error?.name ? String(error.name) : null
+  const causeName = error?.cause?.name ? String(error.cause.name) : null
+  const code = error?.cause?.code ? String(error.cause.code) : (error?.code ? String(error.code) : null)
+  const syscall = error?.cause?.syscall ? String(error.cause.syscall) : (error?.syscall ? String(error.syscall) : null)
+  const errno = error?.cause?.errno ?? error?.errno ?? null
+
+  let category = 'unknown'
+  if (errorName === 'AbortError' || errorName === 'TimeoutError' || (code && TIMEOUT_CODES.has(code))) {
+    category = 'timeout'
+  } else if (code && DNS_CODES.has(code)) {
+    category = 'dns'
+  } else if (code && (TLS_CODES.has(code) || code.startsWith('ERR_TLS_') || code.startsWith('ERR_SSL_'))) {
+    category = 'tls'
+  } else if (code && RESET_CODES.has(code)) {
+    category = 'connection_reset'
+  } else if (code && REFUSED_CODES.has(code)) {
+    category = 'connection_refused'
+  } else if (code && UNREACHABLE_CODES.has(code)) {
+    category = 'network_unreachable'
+  } else if (errorName === 'SyntaxError') {
+    category = 'invalid_json'
+  } else if (errorName === 'TypeError' || code) {
+    category = 'network'
+  }
+
+  return { category, errorName, code, causeName, syscall, errno }
+}
+
+export function classifyCpcbHttpStatus(status) {
+  if (status === 401 || status === 403) return 'authentication'
+  if (status === 429) return 'rate_limit'
+  return 'upstream_http'
+}
+
 export async function fetchCpcbStation({ lat, lon, city, country }, apiKey, fetchImpl = fetch, nowMs = Date.now()) {
   if (!apiKey) {
     return { available: false, reason: 'CPCB API key is not configured.', errorCode: 'MISSING_API_KEY' }
@@ -306,6 +354,8 @@ export async function fetchCpcbStation({ lat, lon, city, country }, apiKey, fetc
         : { ok: true, status: 200, records: [] }
 
       if (!result.ok) {
+        const httpCategory = classifyCpcbHttpStatus(result.status)
+        console.error(`[AirWise CPCB] Upstream HTTP error (category=${httpCategory}, status=${result.status})`)
         const code = result.status === 401 || result.status === 403 ? 'INVALID_API_KEY' : 'UPSTREAM_ERROR'
         return { available: false, reason: `CPCB API returned HTTP ${result.status}.`, errorCode: code }
       }
@@ -318,6 +368,8 @@ export async function fetchCpcbStation({ lat, lon, city, country }, apiKey, fetc
           result = await queryRecords({ limit: '500' })
         }
         if (!result.ok) {
+          const httpCategory = classifyCpcbHttpStatus(result.status)
+          console.error(`[AirWise CPCB] Upstream HTTP error (category=${httpCategory}, status=${result.status})`)
           return { available: false, reason: `CPCB API returned HTTP ${result.status}.`, errorCode: 'UPSTREAM_ERROR' }
         }
       }
@@ -332,6 +384,10 @@ export async function fetchCpcbStation({ lat, lon, city, country }, apiKey, fetc
       responseCache.set(cacheKey, { ts: nowMs, data: selected })
       return selected
     } catch (error) {
+      const diag = classifyCpcbError(error)
+      console.error(
+        `[AirWise CPCB] Upstream failure (category=${diag.category}, name=${diag.errorName || 'none'}, code=${diag.code || 'none'}, causeName=${diag.causeName || 'none'}, syscall=${diag.syscall || 'none'}, errno=${diag.errno ?? 'none'}, timeoutMs=${CPCB_TIMEOUT_MS})`
+      )
       const isTimeout = error?.name === 'AbortError'
       return {
         available: false,

@@ -19,7 +19,7 @@ AirWise AI combines **modelled air-quality estimates (Open-Meteo CAMS)**, **offi
 - **Bilingual AI Assistant (English, Hindi & Hinglish):** Server-side OpenRouter proxy (`google/gemini-2.5-flash` primary with `google/gemini-2.5-flash-lite` fallback and local safety engine fallback), deterministic query normalization, and conversation history in `localStorage`.
 - **Privacy Controls & Opt-In Health Sharing:** Household data and health sensitivities stay local in the browser; health details are excluded from AI requests (including prior health-shared chat turns) unless explicitly opted in per member. Includes confirmation-gated local data resets.
 - **Evaluator Demo Mode:** One-click `"Try Evaluator Demo"` loads fictional sample household profiles in memory without modifying or overwriting saved user profiles.
-- **Optional 4-Step Guided Onboarding Tour:** Non-blocking, dismissible, and replayable from the Profile & Demo menu; AI assistant stays minimized by default for first-time users.
+- **Optional 9-Step Guided Onboarding Tour:** Non-blocking, dismissible, and replayable from the Profile & Demo menu; AI assistant stays minimized by default for first-time users.
 - **Themes & Responsive Layout:** Light, Eye Comfort Dark (Soft Midnight Lavender), and System themes, verified down to `320px` mobile viewports.
 
 ---
@@ -121,6 +121,7 @@ See [`.env.example`](.env.example) for placeholders. All variables are read serv
 - `npm run build` — Builds the production frontend bundle into `dist/` via Vite.
 - `npm run lint` — Runs `oxlint` across the codebase.
 - `npm run preview` — Previews the built `dist/` bundle locally via Vite.
+- `npm test` — Runs automated unit and API proxy regression tests (`node --test tests`).
 
 ---
 
@@ -149,7 +150,7 @@ See [`.env.example`](.env.example) for placeholders. All variables are read serv
 
 - Official CPCB observations cover Indian locations within 50 km of a reporting `data.gov.in` CAAQMS station; locations outside India or without nearby stations fall back to Open-Meteo CAMS modelled estimates.
 - Official Indian National AQI is not computed because `data.gov.in` provides snapshot readings rather than 16–24h hourly averaging series.
-- `package.json` does not include an automated unit-test runner script; verification relies on `oxlint`, `vite build`, Node engine checks, and live browser QA.
+- Automated unit tests cover core engines and rate-limit proxy handling (`npm test`); full UI and visual flows are verified via end-to-end browser QA across desktop and mobile viewports.
 
 ---
 
