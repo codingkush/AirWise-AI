@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
+import dnsPromises from 'node:dns/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -16,6 +18,12 @@ const distIndexPath = path.join(distDir, 'index.html')
 const RATE_LIMIT_WINDOW_MS = 60_000
 const ASSISTANT_MAX_PER_WINDOW = 20
 const CPCB_MAX_PER_WINDOW = 60
+const DIAGNOSTIC_MAX_PER_WINDOW = 10
+const DIAGNOSTIC_DNS_TIMEOUT_MS = 4000
+const DIAGNOSTIC_TIMEOUT_MS = 8000
+const CPCB_DIAGNOSTIC_HOST = 'api.data.gov.in'
+const CPCB_DIAGNOSTIC_HOST_URL = 'https://api.data.gov.in/'
+const CPCB_DIAGNOSTIC_RESOURCE_URL = 'https://api.data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69?format=json&limit=1'
 const MAX_RATE_LIMIT_KEYS = 1000
 
 /**
@@ -65,7 +73,136 @@ function getOpenRouterConfig() {
   }
 }
 
-export function createApp({ assistantMax = ASSISTANT_MAX_PER_WINDOW, cpcbMax = CPCB_MAX_PER_WINDOW } = {}) {
+function isValidDiagnosticToken(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || !provided || !expected) {
+    return false
+  }
+  const providedDigest = createHash('sha256').update(provided, 'utf8').digest()
+  const expectedDigest = createHash('sha256').update(expected, 'utf8').digest()
+  return timingSafeEqual(providedDigest, expectedDigest)
+}
+
+function sanitizeDiagnosticError(error) {
+  const name = error?.name ? String(error.name) : null
+  const code = error?.code ? String(error.code) : null
+  const causeCode = error?.cause?.code ? String(error.cause.code) : null
+  const syscall = error?.syscall ? String(error.syscall) : null
+  const errno = error?.errno ?? null
+  const causeSyscall = error?.cause?.syscall ? String(error.cause.syscall) : null
+  const causeErrno = error?.cause?.errno ?? null
+  const effectiveCode = causeCode || code
+
+  let category = 'unknown'
+  if (
+    name === 'AbortError'
+    || name === 'TimeoutError'
+    || (effectiveCode && ['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(effectiveCode))
+  ) {
+    category = 'timeout'
+  } else if (effectiveCode && ['ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'ENODATA', 'ESERVFAIL'].includes(effectiveCode)) {
+    category = 'dns'
+  } else if (effectiveCode && (effectiveCode.startsWith('ERR_TLS_') || effectiveCode.startsWith('ERR_SSL_') || ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'HOSTNAME_MISMATCH'].includes(effectiveCode))) {
+    category = 'tls'
+  } else if (effectiveCode === 'ECONNREFUSED') {
+    category = 'connection_refused'
+  } else if (effectiveCode && ['ENETUNREACH', 'EHOSTUNREACH', 'EHOSTDOWN', 'ENETDOWN'].includes(effectiveCode)) {
+    category = 'network_unreachable'
+  } else if (effectiveCode && ['ECONNRESET', 'ECONNABORTED', 'EPIPE', 'UND_ERR_SOCKET'].includes(effectiveCode)) {
+    category = 'connection_reset'
+  } else if (name === 'TypeError' || effectiveCode) {
+    category = 'network'
+  }
+
+  return {
+    category,
+    name,
+    code,
+    causeCode,
+    syscall,
+    errno,
+    causeSyscall,
+    causeErrno,
+  }
+}
+
+async function runDiagnosticDnsCheck(resolverFn, timeoutMs = DIAGNOSTIC_DNS_TIMEOUT_MS) {
+  const startedAt = Date.now()
+  let timeout
+  try {
+    const timeoutPromise = new Promise((_, reject) => {
+      timeout = setTimeout(() => {
+        const err = new Error('DNS lookup timed out')
+        err.name = 'TimeoutError'
+        err.code = 'ETIMEDOUT'
+        err.syscall = 'dns'
+        reject(err)
+      }, timeoutMs)
+    })
+    const addresses = await Promise.race([resolverFn(CPCB_DIAGNOSTIC_HOST), timeoutPromise])
+    return {
+      success: true,
+      addresses: Array.isArray(addresses) ? addresses.slice(0, 10) : [],
+      durationMs: Date.now() - startedAt,
+    }
+  } catch (error) {
+    return {
+      success: false,
+      durationMs: Date.now() - startedAt,
+      error: sanitizeDiagnosticError(error),
+    }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function summarizeDiagnosticHttpStatus(status) {
+  if (status === 400) return 'HTTP 400: Authorization required'
+  if (status === 401) return 'HTTP 401: Authorization rejected'
+  if (status === 403) return 'HTTP 403: Access forbidden'
+  if (status === 404) return 'HTTP 404: Resource not found'
+  if (status >= 200 && status < 300) return `HTTP ${status}: Successful HTTP response`
+  return `HTTP ${status}: HTTP response received`
+}
+
+async function runDiagnosticHttpCheck(url, fetchImpl, { includeSummary = false } = {}) {
+  const startedAt = Date.now()
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), DIAGNOSTIC_TIMEOUT_MS)
+  try {
+    const res = await fetchImpl(url, { method: 'GET', signal: controller.signal })
+    if (typeof res.body?.cancel === 'function') {
+      res.body.cancel().catch(() => {})
+    }
+    const result = {
+      success: true,
+      status: res.status,
+      durationMs: Date.now() - startedAt,
+    }
+    if (includeSummary) {
+      result.summary = summarizeDiagnosticHttpStatus(res.status)
+    }
+    return result
+  } catch (error) {
+    return {
+      success: false,
+      status: null,
+      durationMs: Date.now() - startedAt,
+      error: sanitizeDiagnosticError(error),
+    }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+export function createApp({
+  assistantMax = ASSISTANT_MAX_PER_WINDOW,
+  cpcbMax = CPCB_MAX_PER_WINDOW,
+  diagnosticMax = DIAGNOSTIC_MAX_PER_WINDOW,
+  diagnosticDnsTimeoutMs = DIAGNOSTIC_DNS_TIMEOUT_MS,
+  diagnosticToken,
+  diagnosticDns = dnsPromises,
+  diagnosticFetch = fetch,
+} = {}) {
   const app = express()
   // Trust 1 reverse-proxy hop (e.g. Render's edge proxy) so req.ip reflects the
   // client IP without trusting arbitrary multi-hop X-Forwarded-For chains.
@@ -74,6 +211,7 @@ export function createApp({ assistantMax = ASSISTANT_MAX_PER_WINDOW, cpcbMax = C
 
   const assistantLimiter = createRateLimiter({ windowMs: RATE_LIMIT_WINDOW_MS, max: assistantMax })
   const cpcbLimiter = createRateLimiter({ windowMs: RATE_LIMIT_WINDOW_MS, max: cpcbMax })
+  const diagnosticLimiter = createRateLimiter({ windowMs: RATE_LIMIT_WINDOW_MS, max: diagnosticMax })
 
   app.get('/api/health', (_request, response) => {
     const { apiKey, model, fallbackModel } = getOpenRouterConfig()
@@ -107,6 +245,31 @@ export function createApp({ assistantMax = ASSISTANT_MAX_PER_WINDOW, cpcbMax = C
       console.error(`[AirWise API] CPCB lookup fallback (${result.errorCode}): ${result.reason}`)
     }
     return response.json(result)
+  })
+
+  app.get('/api/diagnostics/cpcb-network', diagnosticLimiter, async (request, response) => {
+    const expectedToken = (diagnosticToken !== undefined ? String(diagnosticToken) : (process.env.AIRWISE_DIAGNOSTIC_TOKEN || '')).trim()
+    if (!expectedToken) {
+      return response.status(404).json({ error: 'API endpoint not found.' })
+    }
+    const providedToken = String(request.get('x-airwise-diagnostic-token') || '').trim()
+    if (!isValidDiagnosticToken(providedToken, expectedToken)) {
+      return response.status(401).json({ error: 'Unauthorized.' })
+    }
+
+    const [ipv4, ipv6, hostCheck, resourceCheck] = await Promise.all([
+      runDiagnosticDnsCheck((host) => diagnosticDns.resolve4(host), diagnosticDnsTimeoutMs),
+      runDiagnosticDnsCheck((host) => diagnosticDns.resolve6(host), diagnosticDnsTimeoutMs),
+      runDiagnosticHttpCheck(CPCB_DIAGNOSTIC_HOST_URL, diagnosticFetch),
+      runDiagnosticHttpCheck(CPCB_DIAGNOSTIC_RESOURCE_URL, diagnosticFetch, { includeSummary: true }),
+    ])
+
+    return response.json({
+      dns: { ipv4, ipv6 },
+      hostCheck,
+      resourceCheck,
+      timestamp: new Date().toISOString(),
+    })
   })
 
   app.post('/api/assistant', assistantLimiter, async (request, response) => {
