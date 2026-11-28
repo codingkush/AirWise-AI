@@ -39,6 +39,42 @@ function dispatchExpress(app, { method = 'GET', url = '/', headers = {} }) {
   })
 }
 
+function createMockNet({ mode = 'connect', error = null } = {}) {
+  return {
+    connect: () => {
+      const sock = new EventEmitter()
+      sock.destroyed = false
+      sock.destroy = () => { sock.destroyed = true }
+      if (mode === 'connect') {
+        queueMicrotask(() => sock.emit('connect'))
+      } else if (mode === 'error') {
+        queueMicrotask(() => sock.emit('error', error))
+      }
+      return sock
+    },
+  }
+}
+
+function createMockTls({ mode = 'secureConnect', authorized = true, protocol = 'TLSv1.3', error = null } = {}) {
+  return {
+    connect: (opts) => {
+      const sock = new EventEmitter()
+      sock.destroyed = false
+      sock.authorized = authorized
+      sock.authorizationError = authorized ? null : 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+      sock.getProtocol = () => protocol
+      sock.connectOpts = opts
+      sock.destroy = () => { sock.destroyed = true }
+      if (mode === 'secureConnect') {
+        queueMicrotask(() => sock.emit('secureConnect'))
+      } else if (mode === 'error') {
+        queueMicrotask(() => sock.emit('error', error))
+      }
+      return sock
+    },
+  }
+}
+
 describe('diagnostic CPCB network endpoint', () => {
   it('returns 404 when AIRWISE_DIAGNOSTIC_TOKEN is not configured', async () => {
     const app = createApp({ diagnosticToken: '' })
@@ -99,6 +135,8 @@ describe('diagnostic CPCB network endpoint', () => {
       diagnosticToken: token,
       diagnosticDns: fakeDns,
       diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'connect' }),
+      diagnosticTls: createMockTls({ mode: 'secureConnect' }),
     })
 
     const res = await dispatchExpress(app, {
@@ -174,6 +212,8 @@ describe('diagnostic CPCB network endpoint', () => {
         resolve6: neverResolves,
       },
       diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'connect' }),
+      diagnosticTls: createMockTls({ mode: 'secureConnect' }),
     })
 
     const res2 = await dispatchExpress(appV6Timeout, {
@@ -220,6 +260,8 @@ describe('diagnostic CPCB network endpoint', () => {
       diagnosticToken: token,
       diagnosticDns: fakeDns,
       diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'connect' }),
+      diagnosticTls: createMockTls({ mode: 'secureConnect' }),
     })
 
     const res = await dispatchExpress(app, {
@@ -279,6 +321,8 @@ describe('diagnostic CPCB network endpoint', () => {
       diagnosticToken: token,
       diagnosticDns: fakeDns,
       diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'connect' }),
+      diagnosticTls: createMockTls({ mode: 'secureConnect' }),
     })
 
     const res = await dispatchExpress(app, {
@@ -302,5 +346,160 @@ describe('diagnostic CPCB network endpoint', () => {
     assert.equal(payload.googleCheck.status, null)
     assert.equal(payload.googleCheck.error.category, 'timeout')
     assert.equal(payload.googleCheck.error.name, 'AbortError')
+  })
+
+  it('verifies raw TCP and TLS SNI success, TCP refusal, TLS failure, and socket timeouts', async () => {
+    const token = 'diag-token-tcp-tls-005'
+    const fakeDns = {
+      resolve4: async () => ['164.100.61.198', '164.100.61.199'],
+      resolve6: async () => {
+        const err = new Error('ENODATA')
+        err.code = 'ENODATA'
+        throw err
+      },
+    }
+    const fakeFetch = async () => ({ status: 200 })
+
+    // 1. TCP success + TLS SNI success (records first IPv4 and servername)
+    let capturedTlsOpts = null
+    let tcpSock = null
+    let tlsSock = null
+    const appOk = createApp({
+      diagnosticToken: token,
+      diagnosticDns: fakeDns,
+      diagnosticFetch: fakeFetch,
+      diagnosticNet: {
+        connect: (opts) => {
+          tcpSock = new EventEmitter()
+          tcpSock.destroyed = false
+          tcpSock.destroy = () => { tcpSock.destroyed = true }
+          assert.equal(opts.host, '164.100.61.198')
+          assert.equal(opts.port, 443)
+          queueMicrotask(() => tcpSock.emit('connect'))
+          return tcpSock
+        },
+      },
+      diagnosticTls: {
+        connect: (opts) => {
+          capturedTlsOpts = opts
+          tlsSock = new EventEmitter()
+          tlsSock.destroyed = false
+          tlsSock.authorized = true
+          tlsSock.getProtocol = () => 'TLSv1.3'
+          tlsSock.destroy = () => { tlsSock.destroyed = true }
+          queueMicrotask(() => tlsSock.emit('secureConnect'))
+          return tlsSock
+        },
+      },
+    })
+
+    const resOk = await dispatchExpress(appOk, {
+      url: '/api/diagnostics/cpcb-network',
+      headers: { 'x-airwise-diagnostic-token': token },
+    })
+    assert.equal(resOk.status, 200)
+    const payloadOk = JSON.parse(resOk.body)
+    assert.equal(payloadOk.tcpCheck.success, true)
+    assert.equal(payloadOk.tcpCheck.targetIp, '164.100.61.198')
+    assert.equal(payloadOk.tcpCheck.port, 443)
+    assert.equal(tcpSock.destroyed, true)
+    assert.equal(capturedTlsOpts.host, '164.100.61.198')
+    assert.equal(capturedTlsOpts.servername, 'api.data.gov.in')
+    assert.equal(payloadOk.tlsCheck.success, true)
+    assert.equal(payloadOk.tlsCheck.targetIp, '164.100.61.198')
+    assert.equal(payloadOk.tlsCheck.servername, 'api.data.gov.in')
+    assert.equal(payloadOk.tlsCheck.authorized, true)
+    assert.equal(payloadOk.tlsCheck.protocol, 'TLSv1.3')
+    assert.equal(tlsSock.destroyed, true)
+
+    // 2. TCP ECONNREFUSED skips TLS
+    const refusedErr = new Error('connect ECONNREFUSED 164.100.61.198:443')
+    refusedErr.code = 'ECONNREFUSED'
+    refusedErr.syscall = 'connect'
+    refusedErr.errno = -111
+    let tlsCalled = false
+    const appRefused = createApp({
+      diagnosticToken: token,
+      diagnosticDns: fakeDns,
+      diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'error', error: refusedErr }),
+      diagnosticTls: {
+        connect: () => {
+          tlsCalled = true
+          return new EventEmitter()
+        },
+      },
+    })
+
+    const resRefused = await dispatchExpress(appRefused, {
+      url: '/api/diagnostics/cpcb-network',
+      headers: { 'x-airwise-diagnostic-token': token },
+    })
+    const payloadRefused = JSON.parse(resRefused.body)
+    assert.equal(payloadRefused.tcpCheck.success, false)
+    assert.equal(payloadRefused.tcpCheck.targetIp, '164.100.61.198')
+    assert.equal(payloadRefused.tcpCheck.error.category, 'connection_refused')
+    assert.equal(payloadRefused.tcpCheck.error.code, 'ECONNREFUSED')
+    assert.equal(payloadRefused.tcpCheck.error.syscall, 'connect')
+    assert.equal(payloadRefused.tcpCheck.error.errno, -111)
+    assert.equal(payloadRefused.tlsCheck.skipped, true)
+    assert.equal(tlsCalled, false)
+
+    // 3. TLS failure after TCP success
+    const tlsErr = new Error('certificate has expired')
+    tlsErr.code = 'CERT_HAS_EXPIRED'
+    const appTlsFail = createApp({
+      diagnosticToken: token,
+      diagnosticDns: fakeDns,
+      diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'connect' }),
+      diagnosticTls: createMockTls({ mode: 'error', error: tlsErr }),
+    })
+    const resTlsFail = await dispatchExpress(appTlsFail, {
+      url: '/api/diagnostics/cpcb-network',
+      headers: { 'x-airwise-diagnostic-token': token },
+    })
+    const payloadTlsFail = JSON.parse(resTlsFail.body)
+    assert.equal(payloadTlsFail.tcpCheck.success, true)
+    assert.equal(payloadTlsFail.tlsCheck.success, false)
+    assert.equal(payloadTlsFail.tlsCheck.error.category, 'tls')
+    assert.equal(payloadTlsFail.tlsCheck.error.code, 'CERT_HAS_EXPIRED')
+
+    // 4. TCP timeout + TLS timeout both destroy sockets cleanly
+    const appTcpTimeout = createApp({
+      diagnosticToken: token,
+      diagnosticSocketTimeoutMs: 20,
+      diagnosticDns: fakeDns,
+      diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'hang' }),
+      diagnosticTls: createMockTls({ mode: 'hang' }),
+    })
+    const resTcpTimeout = await dispatchExpress(appTcpTimeout, {
+      url: '/api/diagnostics/cpcb-network',
+      headers: { 'x-airwise-diagnostic-token': token },
+    })
+    const payloadTcpTimeout = JSON.parse(resTcpTimeout.body)
+    assert.equal(payloadTcpTimeout.tcpCheck.success, false)
+    assert.equal(payloadTcpTimeout.tcpCheck.error.category, 'timeout')
+    assert.equal(payloadTcpTimeout.tcpCheck.error.code, 'ETIMEDOUT')
+    assert.equal(payloadTcpTimeout.tlsCheck.skipped, true)
+
+    const appTlsTimeout = createApp({
+      diagnosticToken: token,
+      diagnosticSocketTimeoutMs: 20,
+      diagnosticDns: fakeDns,
+      diagnosticFetch: fakeFetch,
+      diagnosticNet: createMockNet({ mode: 'connect' }),
+      diagnosticTls: createMockTls({ mode: 'hang' }),
+    })
+    const resTlsTimeout = await dispatchExpress(appTlsTimeout, {
+      url: '/api/diagnostics/cpcb-network',
+      headers: { 'x-airwise-diagnostic-token': token },
+    })
+    const payloadTlsTimeout = JSON.parse(resTlsTimeout.body)
+    assert.equal(payloadTlsTimeout.tcpCheck.success, true)
+    assert.equal(payloadTlsTimeout.tlsCheck.success, false)
+    assert.equal(payloadTlsTimeout.tlsCheck.error.category, 'timeout')
+    assert.equal(payloadTlsTimeout.tlsCheck.error.code, 'ETIMEDOUT')
   })
 })

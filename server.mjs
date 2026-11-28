@@ -1,7 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import dnsPromises from 'node:dns/promises'
 import { existsSync } from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
+import tls from 'node:tls'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import dotenv from 'dotenv'
 import express from 'express'
@@ -20,8 +22,10 @@ const ASSISTANT_MAX_PER_WINDOW = 20
 const CPCB_MAX_PER_WINDOW = 60
 const DIAGNOSTIC_MAX_PER_WINDOW = 10
 const DIAGNOSTIC_DNS_TIMEOUT_MS = 4000
+const DIAGNOSTIC_SOCKET_TIMEOUT_MS = 5000
 const DIAGNOSTIC_TIMEOUT_MS = 8000
 const CPCB_DIAGNOSTIC_HOST = 'api.data.gov.in'
+const CPCB_DIAGNOSTIC_PORT = 443
 const CPCB_DIAGNOSTIC_HOST_URL = 'https://api.data.gov.in/'
 const CPCB_DIAGNOSTIC_RESOURCE_URL = 'https://api.data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69?format=json&limit=1'
 const DIAGNOSTIC_EXAMPLE_URL = 'https://example.com/'
@@ -196,14 +200,158 @@ async function runDiagnosticHttpCheck(url, fetchImpl, { includeSummary = false }
   }
 }
 
+async function runDiagnosticTcpCheck(targetIp, netImpl, timeoutMs = DIAGNOSTIC_SOCKET_TIMEOUT_MS) {
+  if (!targetIp) {
+    return {
+      success: false,
+      targetIp: null,
+      port: CPCB_DIAGNOSTIC_PORT,
+      skipped: true,
+      reason: 'No IPv4 address resolved',
+      durationMs: 0,
+    }
+  }
+  const startedAt = Date.now()
+  return new Promise((resolve) => {
+    let settled = false
+    let socket
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (socket && !socket.destroyed) socket.destroy()
+      resolve(result)
+    }
+    const timer = setTimeout(() => {
+      const err = new Error('TCP connection timed out')
+      err.name = 'TimeoutError'
+      err.code = 'ETIMEDOUT'
+      err.syscall = 'connect'
+      finish({
+        success: false,
+        targetIp,
+        port: CPCB_DIAGNOSTIC_PORT,
+        durationMs: Date.now() - startedAt,
+        error: sanitizeDiagnosticError(err),
+      })
+    }, timeoutMs)
+
+    try {
+      socket = netImpl.connect({ host: targetIp, port: CPCB_DIAGNOSTIC_PORT })
+      socket.once('connect', () => {
+        finish({
+          success: true,
+          targetIp,
+          port: CPCB_DIAGNOSTIC_PORT,
+          durationMs: Date.now() - startedAt,
+        })
+      })
+      socket.once('error', (error) => {
+        finish({
+          success: false,
+          targetIp,
+          port: CPCB_DIAGNOSTIC_PORT,
+          durationMs: Date.now() - startedAt,
+          error: sanitizeDiagnosticError(error),
+        })
+      })
+    } catch (error) {
+      finish({
+        success: false,
+        targetIp,
+        port: CPCB_DIAGNOSTIC_PORT,
+        durationMs: Date.now() - startedAt,
+        error: sanitizeDiagnosticError(error),
+      })
+    }
+  })
+}
+
+async function runDiagnosticTlsCheck(targetIp, tlsImpl, timeoutMs = DIAGNOSTIC_SOCKET_TIMEOUT_MS) {
+  if (!targetIp) {
+    return {
+      success: false,
+      targetIp: null,
+      servername: CPCB_DIAGNOSTIC_HOST,
+      skipped: true,
+      reason: 'TCP connection did not succeed',
+      durationMs: 0,
+    }
+  }
+  const startedAt = Date.now()
+  return new Promise((resolve) => {
+    let settled = false
+    let socket
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (socket && !socket.destroyed) socket.destroy()
+      resolve(result)
+    }
+    const timer = setTimeout(() => {
+      const err = new Error('TLS handshake timed out')
+      err.name = 'TimeoutError'
+      err.code = 'ETIMEDOUT'
+      err.syscall = 'tls'
+      finish({
+        success: false,
+        targetIp,
+        servername: CPCB_DIAGNOSTIC_HOST,
+        durationMs: Date.now() - startedAt,
+        error: sanitizeDiagnosticError(err),
+      })
+    }, timeoutMs)
+
+    try {
+      socket = tlsImpl.connect({
+        host: targetIp,
+        port: CPCB_DIAGNOSTIC_PORT,
+        servername: CPCB_DIAGNOSTIC_HOST,
+      })
+      socket.once('secureConnect', () => {
+        finish({
+          success: true,
+          targetIp,
+          servername: CPCB_DIAGNOSTIC_HOST,
+          authorized: Boolean(socket.authorized),
+          authorizationError: socket.authorizationError ? String(socket.authorizationError) : null,
+          protocol: typeof socket.getProtocol === 'function' ? socket.getProtocol() : null,
+          durationMs: Date.now() - startedAt,
+        })
+      })
+      socket.once('error', (error) => {
+        finish({
+          success: false,
+          targetIp,
+          servername: CPCB_DIAGNOSTIC_HOST,
+          durationMs: Date.now() - startedAt,
+          error: sanitizeDiagnosticError(error),
+        })
+      })
+    } catch (error) {
+      finish({
+        success: false,
+        targetIp,
+        servername: CPCB_DIAGNOSTIC_HOST,
+        durationMs: Date.now() - startedAt,
+        error: sanitizeDiagnosticError(error),
+      })
+    }
+  })
+}
+
 export function createApp({
   assistantMax = ASSISTANT_MAX_PER_WINDOW,
   cpcbMax = CPCB_MAX_PER_WINDOW,
   diagnosticMax = DIAGNOSTIC_MAX_PER_WINDOW,
   diagnosticDnsTimeoutMs = DIAGNOSTIC_DNS_TIMEOUT_MS,
+  diagnosticSocketTimeoutMs = DIAGNOSTIC_SOCKET_TIMEOUT_MS,
   diagnosticToken,
   diagnosticDns = dnsPromises,
   diagnosticFetch = fetch,
+  diagnosticNet = net,
+  diagnosticTls = tls,
 } = {}) {
   const app = express()
   // Trust 1 reverse-proxy hop (e.g. Render's edge proxy) so req.ip reflects the
@@ -268,8 +416,23 @@ export function createApp({
       runDiagnosticHttpCheck(DIAGNOSTIC_GOOGLE_URL, diagnosticFetch),
     ])
 
+    const targetIp = ipv4.success && ipv4.addresses.length > 0 ? ipv4.addresses[0] : null
+    const tcpCheck = await runDiagnosticTcpCheck(targetIp, diagnosticNet, diagnosticSocketTimeoutMs)
+    const tlsCheck = tcpCheck.success
+      ? await runDiagnosticTlsCheck(targetIp, diagnosticTls, diagnosticSocketTimeoutMs)
+      : {
+          success: false,
+          targetIp,
+          servername: CPCB_DIAGNOSTIC_HOST,
+          skipped: true,
+          reason: 'TCP connection did not succeed',
+          durationMs: 0,
+        }
+
     return response.json({
       dns: { ipv4, ipv6 },
+      tcpCheck,
+      tlsCheck,
       hostCheck,
       resourceCheck,
       exampleCheck,
