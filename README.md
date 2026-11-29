@@ -17,7 +17,7 @@
   </a>
   <img src="https://img.shields.io/badge/React-19.3.1-3B82A6?style=for-the-badge&logo=react&logoColor=white" alt="React 19" />
   <img src="https://img.shields.io/badge/Express-5.3.0-4B5563?style=for-the-badge&logo=express&logoColor=white" alt="Express 5" />
-  <img src="https://img.shields.io/badge/Node_Tests-27%2F27_Passing-2E7D32?style=for-the-badge" alt="27/27 Node Tests Passing" />
+  <img src="https://img.shields.io/badge/Node_Tests-31%2F31_Passing-2E7D32?style=for-the-badge" alt="31/31 Node Tests Passing" />
   <img src="https://img.shields.io/badge/Bilingual-English_%7C_%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80-5A7D7C?style=for-the-badge" alt="Bilingual English and Hindi" />
 </p>
 
@@ -51,13 +51,13 @@ AirWise AI translates live environmental data into calm, actionable, household-s
 
 - **Clear AQI & Pollutant Breakdown:** Displays Open-Meteo CAMS modelled **US AQI**, an interactive **hourly forecast SVG chart** with hover/focus tooltips, and six pollutant cards (`PM2.5`, `PM10`, `O₃`, `NO₂`, `CO`, `SO₂`) paired with a contextual *"What do these numbers mean?"* link to the built-in glossary.
 - **Separate Official CPCB Observations:** Queries India's `data.gov.in` CPCB feed via a dedicated backend route for stations within **50 km** of the selected coordinates, rendering measured observations separately—and handling upstream unavailability honestly without fabricating Indian NAQI values from snapshots.
-- **Household Member Profiles & Daily Action Plan:** Lets you switch between `You`, `Mother`, `Child`, `Elderly parent`, or custom household members, generating a **3-step Action Plan** accordion and a **0%–100% Daily Progress** tracker that resets automatically on each new local calendar day while preserving dated history.
+- **Household Member Profiles & Daily Action Plan:** Switch between the default `You`, `Mother`, `Child`, and `Elderly parent` profiles or add custom members. A separate profile-role menu offers `Family`, `Student`, `Mother`, `Office`, and `Senior`. Each selection generates a **3-step Action Plan** with a **0%–100% Daily Progress** tracker that resets on each local calendar day while preserving dated history.
 - **Practical Indoor Air Guidance (`Improve your indoor air`):**
-  - **Assess my home:** A 6-question home assessment tailored to ventilation, cooking smoke, dust exposure, and living setup (based on user inputs, not physical indoor sensors).
-  - **Low-budget options:** Actionable, zero-purifier steps with expandable *"What will I get?"* and *"How to start:"* instructions.
+-  - **Assess my home:** A 7-field home assessment covering room count, ventilation, cooking fuel, exhaust, kitchen layout, purifier, and indoor smoke (based on user input, not physical indoor sensors).
+  - **Low-budget options:** Recommendations grouped into free, low-cost, and longer-term steps, with All/Saved filters and controls to mark items complete or save them.
 - **Smart Choice Comparison:** Side-by-side decision support comparing any two of six transport modes (**Car**, **Bus**, **Metro**, **Motorbike**, **Cycling**, **Walking**) across a configurable distance, plus a separate **Outdoor vs. indoor exercise** guide covering five activities (**Walking**, **Running / jogging**, **Cycling**, **Indoor workouts**, **Yoga / stretching**) with forecast-based cleaner time windows.
-- **Bilingual AI Coach & Conversation History:** Powered server-side via OpenRouter (**Gemini 2.5 Flash** with automatic fallback to **Gemini 2.5 Flash Lite** and a local deterministic fallback engine), supporting **English**, **Hindi (`हिंदी`)**, and **Hinglish** query normalization, plus persistent **Recent conversations** and **View all** history.
-- **Accessible, Calm UI:** Features a sticky header, Light (warm mineral-stone `#f5f6f3`), **Eye Comfort Dark (`#22243A`)**, and System themes, a subtle hero-only `<AtmosphericParticles />` canvas (`prefers-reduced-motion` and `document.hidden` aware), a **9-step Guided Product Tour**, **Evaluator Demo Mode**, and confirmation-gated **Privacy & data** controls.
+- **Bilingual AI Coach & Conversation History:** Powered server-side via OpenRouter, using **Gemini 2.5 Flash** by default. An optional secondary model is configured through `OPENROUTER_FALLBACK_MODEL` (the included environment template sets Gemini 2.5 Flash Lite); the deterministic local fallback is used if no secondary model is configured or the model requests fail. Supports **English**, **Hindi (`हिंदी`)**, and **Hinglish** query normalization, plus browser-local **Recent conversations** and **View all** history.
+- **Accessible, Calm UI:** Features a sticky header, Light (warm mineral-stone `#f5f6f3`), **Eye Comfort Dark (`#22243A`)**, and System themes, a subtle hero-only `<AtmosphericParticles />` canvas (`prefers-reduced-motion` and `document.hidden` aware), an in-app notification center with read/unread controls, a **9-step Guided Product Tour**, **Evaluator Demo Mode**, and confirmation-gated **Privacy & data** controls.
 
 ---
 
@@ -66,8 +66,8 @@ AirWise AI translates live environmental data into calm, actionable, household-s
 | Persona | Primary Need | How AirWise AI Supports Them |
 | :--- | :--- | :--- |
 | **Daily Commuters** | Decide when and how to travel on polluted days | Hourly forecast chart + 6-mode transport comparison + mask/route checklist |
-| **Parents & Caregivers** | Protect children and elderly family members | Dedicated `Child` and `Elderly parent` member cards with tailored exposure guidance |
-| **Budget-Conscious Households** | Lower indoor exposure without buying purifiers | 6-question *Assess my home* flow + *Low-budget options* with step-by-step guidance |
+| **Parents & Caregivers** | Protect children and elderly family members | Dedicated `Child` and `Elderly parent` member profiles with tailored exposure guidance |
+| **Budget-Conscious Households** | Lower indoor exposure with practical options | 7-field *Assess my home* flow + *Low-budget options* with free, low-cost, and longer-term recommendations |
 | **Bilingual Households** | Read guidance comfortably in English or Hindi | Instant English / `हिंदी` UI switch + Hinglish-aware AI coach |
 | **Evaluators & Reviewers** | Inspect end-to-end flows quickly | Built-in **Evaluator Demo Mode**, **9-step Guided Tour**, and transparent provenance cards |
 
@@ -81,13 +81,13 @@ AirWise AI translates live environmental data into calm, actionable, household-s
 - **CPCB Ground Station Card:** Queries `/api/cpcb` to display the nearest `data.gov.in` station within 50 km as an independent, clearly labelled measured observation.
 
 ### 2. Household Personalization & Decision Support
-- **Member Profiles (`localStorage`):** Switch household roles (`You`, `Mother`, `Child`, `Elderly parent`, or custom entries) to adapt the **3-step Action Plan** and daily progress bar (`0%–100%`).
+- **Member Profiles (`localStorage`):** Switch between the default `You`, `Mother`, `Child`, and `Elderly parent` members or add custom profiles. The separate profile-role menu offers `Family`, `Student`, `Mother`, `Office`, and `Senior`; member selection adapts the **3-step Action Plan** and daily progress bar (`0%–100%`).
 - **Smart Choice Comparison:** Evaluates practical daily trade-offs across six transport modes (*Car*, *Bus*, *Metro*, *Motorbike*, *Cycling*, *Walking*) and a separate *Outdoor vs. indoor exercise* guide against current AQI and forecast windows.
-- **Indoor Air Advisor:** Pairs a 6-question home assessment with no-purifier interventions, each featuring *"What will I get?"* and *"How to start:"* disclosures.
+- **Indoor Air Advisor:** Pairs a 7-field home assessment with recommendations grouped as free, low-cost, and longer-term. The recommendation view supports All/Saved filtering and per-item completion and saving.
 
 ### 3. AI Assistant, Safety & Resilience
 - **Opt-In Health Context Sharing:** Health sensitivity context is only shared with the AI assistant when explicitly enabled, with confirmation-gated reset/clear options in **Privacy & data**.
-- **Multi-Tier Fallback:** Calls OpenRouter (`google/gemini-2.5-flash`), falls back to `google/gemini-2.5-flash-lite`, and degrades cleanly to a deterministic local engine (`getLocalAnswer` in [`assistantEngine.mjs`](assistantEngine.mjs)) when API keys are absent or upstream calls fail.
+- **Configurable Fallback:** Calls OpenRouter using `google/gemini-2.5-flash` by default. If `OPENROUTER_FALLBACK_MODEL` is configured, it is tried after eligible primary-model failures; the supplied `.env.example` sets `google/gemini-2.5-flash-lite`. The deterministic local engine (`getLocalAnswer` in [`assistantEngine.mjs`](assistantEngine.mjs)) handles missing API keys or unsuccessful model requests.
 - **Error Resilience:** Top-level React [`ErrorBoundary`](src/components/ErrorBoundary.jsx) protects the UI from unexpected runtime errors.
 
 ---
@@ -105,7 +105,7 @@ flowchart LR
     CPCBEngine["cpcbEngine.mjs\n10m Cache • In-Flight Dedup • 50km Match"]
     AssistantEngine["assistantEngine.mjs\nHinglish Normalization • Local Fallback"]
     DataGov["data.gov.in CPCB Feed\n(Measured Station Observations)"]
-    OpenRouter["OpenRouter API\nGemini 2.5 Flash -> Flash Lite"]
+    OpenRouter["OpenRouter API\nGemini 2.5 Flash -> optional configured fallback"]
 
     User <--> LS
     User -->|Client Forecast Fetch| OpenMeteo
@@ -140,21 +140,24 @@ promptwarrior/
 │   └── data/
 │       ├── actionEngine.js           # Household-aware 3-step action recommendations
 │       ├── airQualityEducation.js    # Pollutant glossary & Air Quality 101 (A-F)
+│       ├── assistantFallback.js      # Client-side CO/ventilation-safe network fallback advice
 │       ├── chatHistory.js            # Conversation persistence helpers
 │       ├── dailyProgress.js          # Local-date daily progress reset & dated history
 │       ├── forecastHelpers.js        # Forecast parsing & chart data helpers
-│       ├── indoorAdvisor.js          # 6-question home assessment & low-budget indoor options
+│       ├── indoorAdvisor.js          # 7-field home assessment & indoor recommendations
 │       ├── notifications.js          # Unread/read notification state & localStorage helpers
 │       ├── smartChoice.js            # 6-mode transport & 5-activity exercise comparisons
+│       ├── storage.js                # Safe localStorage wrappers for restricted/full storage
 │       └── tourPositioning.js        # Responsive bounding-rect guided-tour positioning
 └── tests/
     ├── actionAndForecast.test.mjs    # Action engine & forecast helper tests
     ├── assistantEngine.test.mjs      # Query normalization & local fallback tests
+    ├── assistantFallbackAndStorage.test.mjs # Client fallback CO-safety & storage wrapper tests
     ├── cpcbEngine.test.mjs           # CPCB distance matching, caching & error handling tests
     ├── dailyProgress.test.mjs        # Local-date reset & history preservation tests
     ├── notifications.test.mjs        # Notification unread/read state tests
     ├── rateLimitProxy.test.mjs       # Express trusted proxy & per-IP rate-limit bucket tests
-    ├── smartChoice.test.mjs          # Transport distance scaling & exercise guidance tests
+    ├── smartChoice.test.mjs          # Mode selection, distance estimates & exercise guidance tests
     └── tourPositioning.test.mjs      # Guided tour horizontal/vertical & viewport tests
 ```
 
@@ -167,9 +170,9 @@ promptwarrior/
 | **Frontend** | React, React DOM, Vite | `19.3.1` / `^8.3.6` — Fast SPA dashboard & custom SVG charts |
 | **Icons** | Lucide React | `^1.78.0` — Crisp, lightweight UI iconography |
 | **Backend** | Node.js, Express | `^5.3.0` — API proxy, rate limiting (`trust proxy: 1`), production static hosting |
-| **AI Provider** | OpenRouter | `google/gemini-2.5-flash` primary, `google/gemini-2.5-flash-lite` fallback |
+| **AI Provider** | OpenRouter | `google/gemini-2.5-flash` default; optional configured fallback |
 | **Air Quality Feeds** | Open-Meteo CAMS & `data.gov.in` | Modelled global AQI forecasts + official Indian CPCB station readings |
-| **Linting & Tests** | Oxlint, `node:test`, `node:assert` | `oxlint ^1.90.0` + built-in Node test runner (`27/27` tests passing) |
+| **Linting & Tests** | Oxlint, `node:test`, `node:assert` | `oxlint ^1.90.0` + built-in Node test runner (`31/31` tests passing) |
 | **Dev Tooling** | Concurrently, Dotenv | `^9.2.5` / `^18.0.10` — Parallel frontend/backend dev & `.env` loading |
 
 ---
@@ -177,7 +180,7 @@ promptwarrior/
 ## 🚀 Local Development
 
 ### Prerequisites
-- **Node.js** (v18+ recommended for native `fetch` and `node --test`)
+- **Node.js** (`^20.19.0` or `>=22.12.0`, required by Vite 8)
 - **npm**
 
 ### Setup Steps
@@ -222,7 +225,7 @@ promptwarrior/
 | :--- | :--- | :--- |
 | `OPENROUTER_API_KEY` | *(required for live AI)* | Server-side API key for OpenRouter |
 | `OPENROUTER_MODEL` | `google/gemini-2.5-flash` | Primary LLM model |
-| `OPENROUTER_FALLBACK_MODEL` | `google/gemini-2.5-flash-lite` | Automatic fallback LLM model |
+| `OPENROUTER_FALLBACK_MODEL` | `google/gemini-2.5-flash-lite` in `.env.example`; unset by server if omitted | Optional secondary model; local fallback is used if it is unset or unsuccessful |
 | `OPENROUTER_REFERER` | `http://localhost:5173` | Referer header sent to OpenRouter |
 | `DATA_GOV_IN_API_KEY` | *(required for live CPCB)* | Server-side API key for `data.gov.in` CPCB station feed |
 
@@ -252,13 +255,13 @@ All external keys stay on the Express server (`server.mjs`).
 The project uses Node's built-in test runner (`node:test` + `node:assert`) and `oxlint` with zero external test framework bloat:
 
 ```bash
-npm test       # Runs all 8 Node.js test suites in tests/
+npm test       # Runs all 9 Node.js test suites in tests/
 npm run lint   # Runs oxlint
 npm run build  # Verifies production Vite bundle
 ```
 
 Latest verified suite status:
-- **`npm test`:** `27/27` tests passing
+- **`npm test`:** `31/31` tests passing
 - **`npm run lint`:** `0` warnings, `0` errors
 - **`npm run build`:** Passing
 - **`npm audit`:** `0` vulnerabilities
@@ -271,7 +274,7 @@ AirWise AI is explicitly designed **not** to overstate what consumer environment
 
 1. **Modelled vs. Measured Data:** Open-Meteo CAMS provides *modelled* grid estimates (`US AQI` & hourly forecasts), whereas CPCB stations via `data.gov.in` provide *measured* ground observations. They are displayed in separate cards and never blended into a fake hybrid score.
 2. **No Fabricated Indian NAQI:** AirWise AI does not compute or invent an official Indian National AQI (NAQI) from partial or snapshot pollutant readings.
-3. **User-Input Indoor Assessment:** The *Assess my home* score and tips rely on your 6 answers—not physical indoor air sensors.
+3. **User-Input Indoor Assessment:** The *Assess my home* summary and tips rely on your 7 answers—not physical indoor air sensors.
 4. **Personal Habit Tracking Only:** Daily action plan progress (`0%–100%`) tracks completed personal steps for the current local calendar day, **not** measured reductions in ambient emissions or personal dose.
 5. **Illustrative Travel & Exercise Guidance:** Smart Choice transport durations and exposure/exercise notes use illustrative average-speed assumptions and qualitative context—not live traffic routing, tailpipe emission measurements, or clinical thresholds.
 6. **Upstream Availability:** Live CPCB and LLM responses depend on `data.gov.in` and OpenRouter uptime; when unavailable, the UI clearly discloses fallback or offline state.

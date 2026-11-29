@@ -3,9 +3,28 @@ export const CPCB_TIMEOUT_MS = 10000
 export const CPCB_CACHE_TTL_MS = 10 * 60 * 1000
 export const MAX_STATION_DISTANCE_KM = 50
 export const STALE_HOURS_THRESHOLD = 6
+export const MAX_CACHE_ENTRIES = 200
 
 const responseCache = new Map()
 const inFlightRequests = new Map()
+
+export function getCpcbCacheSize() {
+  return responseCache.size
+}
+
+function setCacheEntry(key, value) {
+  if (responseCache.size >= MAX_CACHE_ENTRIES) {
+    // Evict expired entries first; if still full, evict oldest insertion
+    const now = Date.now()
+    for (const [k, v] of responseCache) {
+      if (now - v.ts >= CPCB_CACHE_TTL_MS) responseCache.delete(k)
+    }
+    if (responseCache.size >= MAX_CACHE_ENTRIES) {
+      responseCache.delete(responseCache.keys().next().value)
+    }
+  }
+  responseCache.set(key, value)
+}
 
 export function clearCpcbCache() {
   responseCache.clear()
@@ -377,11 +396,11 @@ export async function fetchCpcbStation({ lat, lon, city, country }, apiKey, fetc
       const selected = selectNearestCpcbStation(result.records, lat, lon, nowMs)
       if (!selected) {
         const noStation = { available: false, reason: `No eligible CPCB station within ${MAX_STATION_DISTANCE_KM} km.`, errorCode: 'NO_NEARBY_STATION' }
-        responseCache.set(cacheKey, { ts: nowMs, data: noStation })
+        setCacheEntry(cacheKey, { ts: nowMs, data: noStation })
         return noStation
       }
 
-      responseCache.set(cacheKey, { ts: nowMs, data: selected })
+      setCacheEntry(cacheKey, { ts: nowMs, data: selected })
       return selected
     } catch (error) {
       const diag = classifyCpcbError(error)

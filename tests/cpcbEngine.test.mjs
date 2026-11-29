@@ -10,6 +10,8 @@ import {
   classifyCpcbHttpStatus,
   fetchCpcbStation,
   clearCpcbCache,
+  MAX_CACHE_ENTRIES,
+  getCpcbCacheSize,
 } from '../cpcbEngine.mjs'
 
 describe('cpcbEngine', () => {
@@ -139,5 +141,20 @@ describe('cpcbEngine', () => {
       async () => ({ ok: false, status: 401 }),
     )
     assert.equal(authErr.errorCode, 'INVALID_API_KEY')
+  })
+
+  it('bounds responseCache size to MAX_CACHE_ENTRIES via eviction', async () => {
+    clearCpcbCache()
+    const mockFetch = async () => ({
+      ok: true,
+      json: async () => ({ records: [] }),
+    })
+    for (let i = 0; i < MAX_CACHE_ENTRIES + 10; i += 1) {
+      const lat = 20 + (i % 10) * 0.1
+      const lon = 75 + Math.floor(i / 10) * 0.1
+      await fetchCpcbStation({ lat, lon, city: `City${i}`, country: 'India' }, 'test-key', mockFetch)
+    }
+    assert.ok(getCpcbCacheSize() <= MAX_CACHE_ENTRIES)
+    clearCpcbCache()
   })
 })

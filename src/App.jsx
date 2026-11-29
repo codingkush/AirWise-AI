@@ -45,6 +45,8 @@ import { buildAirwiseNotifications, markAllNotificationsAsRead, markNotification
 import { computeTourCardPosition, detectPairCardLayout } from './data/tourPositioning'
 import { getLocalDateKey, getMemberCompletion, normalizeProgressStore, toggleMemberAction } from './data/dailyProgress'
 import { EXERCISE_ACTIVITIES, TRANSPORT_MODES, getExerciseGuidance, getTransportModeComparison, updateTransportModeSelection } from './data/smartChoice'
+import { buildClientNetworkFallbackAdvice } from './data/assistantFallback.js'
+import { safeStorageGet, safeStorageGetJson, safeStorageRemove, safeStorageSet, safeStorageSetJson } from './data/storage.js'
 import {
   getGreetingMessage,
   deriveConversationTitle,
@@ -191,28 +193,20 @@ const DEFAULT_LOCATION = {
 }
 
 function loadSavedLocation() {
-  try {
-    const saved = JSON.parse(localStorage.getItem('airwise-location'))
-    if (saved && Number.isFinite(saved.latitude) && Number.isFinite(saved.longitude) && saved.city) {
-      return saved
-    }
-  } catch {
-    // Ignore invalid stored location
+  const saved = safeStorageGetJson('airwise-location', null)
+  if (saved && Number.isFinite(saved.latitude) && Number.isFinite(saved.longitude) && saved.city) {
+    return saved
   }
   return DEFAULT_LOCATION
 }
 
 function saveLocation(loc) {
-  try {
-    localStorage.setItem('airwise-location', JSON.stringify({
-      city: loc.city,
-      country: loc.country,
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-    }))
-  } catch {
-    // Ignore storage quota errors
-  }
+  safeStorageSetJson('airwise-location', {
+    city: loc.city,
+    country: loc.country,
+    latitude: loc.latitude,
+    longitude: loc.longitude,
+  })
 }
 
 function createEmptyAir(loc) {
@@ -363,10 +357,7 @@ function App() {
     numbersHighlightTimerRef.current = setTimeout(() => setNumbersGuideHighlighted(false), 1600)
   }
   const [householdProfiles, setHouseholdProfiles] = useState(() => loadHouseholdMembers())
-  const [selectedMemberId, setSelectedMemberId] = useState(() => {
-    const saved = localStorage.getItem('airwise-selected-member')
-    return saved || 'you'
-  })
+  const [selectedMemberId, setSelectedMemberId] = useState(() => safeStorageGet('airwise-selected-member', 'you') || 'you')
   const [memberModalOpen, setMemberModalOpen] = useState(false)
   const [editingMemberId, setEditingMemberId] = useState(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
@@ -399,12 +390,8 @@ function App() {
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false)
   const [notificationFilter, setNotificationFilter] = useState('unread')
   const [readNotificationIds, setReadNotificationIds] = useState(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('airwise-read-notifications'))
-      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : []
-    } catch {
-      return []
-    }
+    const parsed = safeStorageGetJson('airwise-read-notifications', null)
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : []
   })
   const [sourceInfoOpen, setSourceInfoOpen] = useState(false)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
@@ -418,58 +405,25 @@ function App() {
   const profileMenuWrapRef = useRef(null)
   const themeMenuWrapRef = useRef(null)
   const [themeMode, setThemeMode] = useState(() => {
-    const saved = localStorage.getItem('airwise-theme')
+    const saved = safeStorageGet('airwise-theme')
     return saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'light'
   })
-  const [homeAssessment, setHomeAssessment] = useState(() => {
-    try {
-      return { ...DEFAULT_HOME_ASSESSMENT, ...JSON.parse(localStorage.getItem('airwise-home-assessment')) }
-    } catch {
-      return DEFAULT_HOME_ASSESSMENT
-    }
+  const [homeAssessment, setHomeAssessment] = useState(() => ({
+    ...DEFAULT_HOME_ASSESSMENT,
+    ...safeStorageGetJson('airwise-home-assessment', {}),
+  }))
+  const [lowBudgetDone, setLowBudgetDone] = useState(() => safeStorageGetJson('airwise-low-budget-done', null) || {})
+  const [lowBudgetSaved, setLowBudgetSaved] = useState(() => safeStorageGetJson('airwise-low-budget-saved', null) || {})
+  const [language, setLanguage] = useState(() => safeStorageGet('airwise-language', 'en') || 'en')
+  const [welcomeOpen, setWelcomeOpen] = useState(() => !safeStorageGet('airwise-welcome-done'))
+  const [preferences, setPreferences] = useState(() => safeStorageGetJson('airwise-preferences', null) || {
+    sensitivity: 'None',
+    commute: 'Public transport',
+    indoor: 'No purifier',
+    cooking: 'Gas',
+    budget: 'Low cost',
   })
-  const [lowBudgetDone, setLowBudgetDone] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('airwise-low-budget-done')) || {}
-    } catch {
-      return {}
-    }
-  })
-  const [lowBudgetSaved, setLowBudgetSaved] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('airwise-low-budget-saved')) || {}
-    } catch {
-      return {}
-    }
-  })
-  const [language, setLanguage] = useState(() => localStorage.getItem('airwise-language') || 'en')
-  const [welcomeOpen, setWelcomeOpen] = useState(() => !localStorage.getItem('airwise-welcome-done'))
-  const [preferences, setPreferences] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('airwise-preferences')) || {
-        sensitivity: 'None',
-        commute: 'Public transport',
-        indoor: 'No purifier',
-        cooking: 'Gas',
-        budget: 'Low cost',
-      }
-    } catch {
-      return {
-        sensitivity: 'None',
-        commute: 'Public transport',
-        indoor: 'No purifier',
-        cooking: 'Gas',
-        budget: 'Low cost',
-      }
-    }
-  })
-  const [assistantOpen, setAssistantOpen] = useState(() => {
-    try {
-      return localStorage.getItem('airwise-assistant-open') === 'true'
-    } catch {
-      return false
-    }
-  })
+  const [assistantOpen, setAssistantOpen] = useState(() => safeStorageGet('airwise-assistant-open') === 'true')
   const [tourOpen, setTourOpen] = useState(false)
   const [tourStep, setTourStep] = useState(0)
   const [tourCardLayout, setTourCardLayout] = useState({ left: 12, top: null, placement: 'bottom-fallback' })
@@ -482,34 +436,23 @@ function App() {
   ))
   const indoorUtilityGridRef = useRef(null)
   const tourSnapshotRef = useRef({ assistantOpen: false, recentDrawerOpen: false, profileMenuOpen: false })
-  const [tourDismissed, setTourDismissed] = useState(() => {
-    try {
-      return Boolean(localStorage.getItem('airwise-tour-done'))
-    } catch {
-      return false
-    }
-  })
+  const [tourDismissed, setTourDismissed] = useState(() => Boolean(safeStorageGet('airwise-tour-done')))
   const [conversations, setConversations] = useState(() => loadConversations())
-  const [activeConversationId, setActiveConversationId] = useState(() => localStorage.getItem('airwise-active-conversation') || null)
+  const [activeConversationId, setActiveConversationId] = useState(() => safeStorageGet('airwise-active-conversation', null))
   const [recentDrawerOpen, setRecentDrawerOpen] = useState(false)
   const [allHistoryOpen, setAllHistoryOpen] = useState(false)
   const [confirmDeleteConvId, setConfirmDeleteConvId] = useState(null)
   const [messages, setMessages] = useState(() => {
-    const savedId = localStorage.getItem('airwise-active-conversation')
+    const savedId = safeStorageGet('airwise-active-conversation', null)
     const loaded = loadConversations()
     const match = savedId ? loaded.find((c) => c.id === savedId) : null
     if (match?.messages?.length) return match.messages
-    return [getGreetingMessage(localStorage.getItem('airwise-language') || 'en')]
+    return [getGreetingMessage(safeStorageGet('airwise-language', 'en') || 'en')]
   })
   const [question, setQuestion] = useState('')
-  const [memberProgress, setMemberProgress] = useState(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('airwise-member-progress'))
-      return normalizeProgressStore(parsed, getLocalDateKey())
-    } catch {
-      return normalizeProgressStore(null, getLocalDateKey())
-    }
-  })
+  const [memberProgress, setMemberProgress] = useState(() => (
+    normalizeProgressStore(safeStorageGetJson('airwise-member-progress', null), getLocalDateKey())
+  ))
 
   useLayoutEffect(() => {
     const grid = indoorUtilityGridRef.current
@@ -551,7 +494,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    localStorage.setItem('airwise-member-progress', JSON.stringify(memberProgress))
+    safeStorageSetJson('airwise-member-progress', memberProgress)
   }, [memberProgress])
 
   useEffect(() => {
@@ -572,15 +515,11 @@ function App() {
   }, [])
 
   useEffect(() => {
-    try {
-      localStorage.setItem('airwise-read-notifications', JSON.stringify(readNotificationIds))
-    } catch {
-      // Ignore storage errors
-    }
+    safeStorageSetJson('airwise-read-notifications', readNotificationIds)
   }, [readNotificationIds])
 
   useEffect(() => {
-    localStorage.setItem('airwise-selected-member', selectedMemberId || '')
+    safeStorageSet('airwise-selected-member', selectedMemberId || '')
   }, [selectedMemberId])
 
   const anyModalOpen = Boolean(
@@ -655,7 +594,7 @@ function App() {
           closeTour()
         }
         if (welcomeOpen) {
-          localStorage.setItem('airwise-welcome-done', 'true')
+          safeStorageSet('airwise-welcome-done', 'true')
           setWelcomeOpen(false)
         }
       }
@@ -686,11 +625,7 @@ function App() {
   }, [alertPopoverOpen, profileMenuOpen, themeMenuOpen, tourOpen, tourStep])
 
   useEffect(() => {
-    try {
-      localStorage.setItem('airwise-assistant-open', String(assistantOpen))
-    } catch {
-      // Ignore storage errors
-    }
+    safeStorageSet('airwise-assistant-open', String(assistantOpen))
   }, [assistantOpen])
 
   useEffect(() => {
@@ -775,19 +710,15 @@ function App() {
   }, [conversations])
 
   useEffect(() => {
-    try {
-      if (activeConversationId) {
-        localStorage.setItem('airwise-active-conversation', activeConversationId)
-      } else {
-        localStorage.removeItem('airwise-active-conversation')
-      }
-    } catch {
-      // Ignore storage errors
+    if (activeConversationId) {
+      safeStorageSet('airwise-active-conversation', activeConversationId)
+    } else {
+      safeStorageRemove('airwise-active-conversation')
     }
   }, [activeConversationId])
 
   useEffect(() => {
-    localStorage.setItem('airwise-theme', themeMode)
+    safeStorageSet('airwise-theme', themeMode)
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
     const applyTheme = () => {
       const resolved = themeMode === 'system'
@@ -804,15 +735,15 @@ function App() {
   }, [themeMode])
 
   useEffect(() => {
-    localStorage.setItem('airwise-preferences', JSON.stringify(preferences))
+    safeStorageSetJson('airwise-preferences', preferences)
   }, [preferences])
 
   useEffect(() => {
-    localStorage.setItem('airwise-household', JSON.stringify(householdProfiles))
+    safeStorageSetJson('airwise-household', householdProfiles)
   }, [householdProfiles])
 
   useEffect(() => {
-    localStorage.setItem('airwise-language', language)
+    safeStorageSet('airwise-language', language)
   }, [language])
 
   function changeAppLanguage(nextLang) {
@@ -823,19 +754,19 @@ function App() {
   }
 
   useEffect(() => {
-    localStorage.setItem('airwise-home-assessment', JSON.stringify(homeAssessment))
+    safeStorageSetJson('airwise-home-assessment', homeAssessment)
   }, [homeAssessment])
 
   useEffect(() => {
-    localStorage.setItem('airwise-low-budget-done', JSON.stringify(lowBudgetDone))
+    safeStorageSetJson('airwise-low-budget-done', lowBudgetDone)
   }, [lowBudgetDone])
 
   useEffect(() => {
-    localStorage.setItem('airwise-low-budget-saved', JSON.stringify(lowBudgetSaved))
+    safeStorageSetJson('airwise-low-budget-saved', lowBudgetSaved)
   }, [lowBudgetSaved])
 
   function finishWelcome(allowLocation = false) {
-    localStorage.setItem('airwise-welcome-done', 'true')
+    safeStorageSet('airwise-welcome-done', 'true')
     setWelcomeOpen(false)
     if (allowLocation) detectLocation()
   }
@@ -873,11 +804,7 @@ function App() {
   }
 
   function closeTour() {
-    try {
-      localStorage.setItem('airwise-tour-done', 'true')
-    } catch {
-      // Ignore storage errors
-    }
+    safeStorageSet('airwise-tour-done', 'true')
     setAssistantOpen(tourSnapshotRef.current.assistantOpen)
     setRecentDrawerOpen(tourSnapshotRef.current.recentDrawerOpen)
     setProfileMenuOpen(tourSnapshotRef.current.profileMenuOpen)
@@ -890,6 +817,8 @@ function App() {
   const healthRetryTimerRef = useRef(null)
   const airRef = useRef(air)
   const cpcbRef = useRef(cpcb)
+  const fetchSeqRef = useRef(0)
+  const cpcbSeqRef = useRef(0)
 
   useEffect(() => {
     airRef.current = air
@@ -898,10 +827,15 @@ function App() {
 
   const fetchCpcbForLocation = useCallback(async (targetLocation) => {
     const reqKey = `${Number(targetLocation.latitude).toFixed(2)},${Number(targetLocation.longitude).toFixed(2)}|${String(targetLocation.city || '').trim().toLowerCase()}`
+    cpcbSeqRef.current += 1
+    const mySeq = cpcbSeqRef.current
     if (cpcbInFlightRef.current.has(reqKey)) {
-      return cpcbInFlightRef.current.get(reqKey)
+      const existing = cpcbInFlightRef.current.get(reqKey)
+      existing.seq = mySeq
+      return existing.promise
     }
     setCpcbLoading(true)
+    const entry = { seq: mySeq, promise: null }
     const runFetch = (async () => {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 10000)
@@ -920,6 +854,8 @@ function App() {
         } catch {
           parsed = null
         }
+
+        if (cpcbSeqRef.current !== entry.seq) return
 
         if (!res.ok) {
           const isProxyDown = (res.status === 502 || res.status === 503 || res.status === 504) && !parsed?.errorCode
@@ -942,6 +878,7 @@ function App() {
 
         setCpcb(parsed)
       } catch (error) {
+        if (cpcbSeqRef.current !== entry.seq) return
         const isTimeout = error?.name === 'AbortError'
         setCpcb({
           available: false,
@@ -951,14 +888,19 @@ function App() {
       } finally {
         clearTimeout(timeout)
         cpcbInFlightRef.current.delete(reqKey)
-        setCpcbLoading(false)
+        if (cpcbSeqRef.current === entry.seq) {
+          setCpcbLoading(false)
+        }
       }
     })()
-    cpcbInFlightRef.current.set(reqKey, runFetch)
+    entry.promise = runFetch
+    cpcbInFlightRef.current.set(reqKey, entry)
     return runFetch
   }, [])
 
   const fetchAirQualityForLocation = useCallback(async (targetLocation, { keepExistingOnError = false } = {}) => {
+    fetchSeqRef.current += 1
+    const mySeq = fetchSeqRef.current
     setLoading(true)
     if (!keepExistingOnError) {
       setCpcb(null)
@@ -1017,6 +959,7 @@ function App() {
         : pairedForecast
       const nextForecast = (futureForecast.length ? futureForecast : pairedForecast).slice(0, 7)
 
+      if (fetchSeqRef.current !== mySeq) return false
       setAir(nextAir)
       setForecast(nextForecast)
       saveLocation(targetLocation)
@@ -1025,7 +968,8 @@ function App() {
       setLocationMessage(nextAqi !== null ? '' : 'Provider returned no current US AQI reading for this location.')
       return true
     } catch {
-      if (keepExistingOnError && air.aqi !== null) {
+      if (fetchSeqRef.current !== mySeq) return false
+      if (keepExistingOnError && airRef.current?.aqi !== null) {
         setDataStatus('stale')
         setLocationMessage('Live refresh failed. Showing the last valid reading (may be stale).')
       } else {
@@ -1037,9 +981,11 @@ function App() {
       return false
     } finally {
       clearTimeout(timeout)
-      setLoading(false)
+      if (fetchSeqRef.current === mySeq) {
+        setLoading(false)
+      }
     }
-  }, [air.aqi, fetchCpcbForLocation])
+  }, [fetchCpcbForLocation])
 
   const refreshLiveData = useCallback(async () => {
     await fetchAirQualityForLocation(
@@ -1187,13 +1133,13 @@ function App() {
       setConversations([])
       setActiveConversationId(null)
       setMessages([getGreetingMessage(language)])
-      localStorage.removeItem('airwise-conversations')
-      localStorage.removeItem('airwise-active-conversation')
+      safeStorageRemove('airwise-conversations')
+      safeStorageRemove('airwise-active-conversation')
     } else if (target === 'household') {
       setHouseholdProfiles(DEFAULT_HOUSEHOLD_MEMBERS)
       setSelectedMemberId('you')
       setMemberProgress(normalizeProgressStore(null, getLocalDateKey()))
-      localStorage.removeItem('airwise-member-progress')
+      safeStorageRemove('airwise-member-progress')
     } else if (target === 'preferences') {
       setPreferences({
         sensitivity: 'None',
@@ -1206,7 +1152,7 @@ function App() {
       setLowBudgetDone({})
       setLowBudgetSaved({})
       setReadNotificationIds([])
-      localStorage.removeItem('airwise-read-notifications')
+      safeStorageRemove('airwise-read-notifications')
     }
     setConfirmResetTarget(null)
   }
@@ -1403,53 +1349,6 @@ function App() {
     ['Lunch & ventilation', 'Keep windows closed, run purifier on medium', 'Home'],
   ]
 
-  const _actionDetailsByProfile = {
-    Family: language === 'hi' ? [
-      ['घर को सुरक्षित रखें', 'बच्चे और बुजुर्ग प्रदूषित हवा को लंबे समय तक सांस लेते हैं।', 'सबसे साफ कमरे में खिड़कियां बंद रखें और HEPA प्यूरीफायर चलाएं।', 'परिवार के लिए साफ कमरे की हवा', 'अनुमान: कमरे की हवा बेहतर'],
-      ['कम बाहर जाना', 'बाहर के काम और यात्रा प्रदूषण के संपर्क को बढ़ाते हैं।', 'काम के समय बदलें और बंद सार्वजनिक वाहन लें।', 'कम प्रदूषण का संपर्क और कम ट्रैफिक उत्सर्जन', 'लगभग 18–30 मिनट कम बाहर समय'],
-      ['घर के अंदर धुआँ कम करें', 'इत्र, मोमबत्ती और कढ़ाई में धुआँ घर की हवा खराब करता है।', 'ढक्कन, धुआँ निकालने वाला पंखा और कम धुआँ वाला खाना अपनाएं।', 'साफ रसोई और स्वस्थ कमरे की हवा', 'अनुमान: कम रसोई प्रदूषण'],
-    ] : [
-      ['Protect the household', 'Children, older adults, and sensitive family members breathe more pollution per unit of activity.', 'Keep the cleanest room low-pollution with closed windows and HEPA filtration.', 'Cleaner room air for the family', 'Estimated: cleaner indoor air'],
-      ['Reduce shared exposure', 'Outdoor chores and trips repeat pollution exposure for the whole household.', 'Schedule errands outside peak smog and use enclosed transport.', 'Shorter group exposure and lower traffic emissions', '~18–30 min less exposure'],
-      ['Avoid indoor sources', 'Cooking smoke, incense, and candles can double or worsen indoor particulate levels.', 'Use lids, exhaust ventilation, and low-smoke cooking methods.', 'Cleaner kitchen and healthier room air', '~30–60% lower cooking particles'],
-    ],
-    Student: language === 'hi' ? [
-      ['स्कूल यात्रा की योजना', 'दोस्तों और छात्र से जुड़ी स्कूल यात्रा में प्रदूषण का जोखिम बार-बार मिलता है।', 'स्कूल बस या बंद वाहन लें और धुआँ छोड़ते वाहनों से बचें।', 'कम प्रदूषण संपर्क और कम निजी कार यात्रा', 'लगभग 20–35 मिनट कम बाहर समय'],
-      ['खेल और गतिविधि सुरक्षित करें', 'तेज़ साँस से प्रदूषित हवा अंदर जाने की संभावना बढ़ती है।', 'खेल को घर के अंदर करें या हवा बेहतर होने पर रखें।', 'गतिविधि के दौरान कम प्रदूषण साँस लेना', 'अनुमान: कम स्वास्थ्य जोखिम'],
-      ['पढ़ाई का साफ स्थान', 'खुली खिड़की के पास पढ़ने से महीन प्रदूषण अंदर आ सकता है।', 'खिड़की बंद रखें, HEPA प्यूरीफायर चलाएं और साफ स्थान रखें।', 'पढ़ाई के समय साफ कमरे की हवा', 'अनुमान: साफ अध्ययन हवा'],
-    ] : [
-      ['Plan the school commute', 'A student may wait or walk beside traffic twice a day, creating repeated exposure.', 'Use school bus, metro, or enclosed transport and avoid idling pickup zones.', 'Lower PM2.5 exposure and reduced solo-car trips', '~20–35 min less exposure'],
-      ['Move sports to a safer setting', 'Fast breathing during sports pulls much more polluted air into developing lungs.', 'Move PE indoors or to the forecast’s cleaner period.', 'Lower respiratory dose during activity', '~40% lower short-term exposure'],
-      ['Create a clean study zone', 'Studying near windows or electronics may not protect against fine particles.', 'Close windows, run HEPA filtration, and keep the desk away from traffic-facing walls.', 'Cleaner indoor air during study hours', 'Estimated: cleaner study air'],
-    ],
-    Mother: language === 'hi' ? [
-      ['स्कूल छोड़ने की योजना', 'स्कूल छोड़ने में रुकी हुई गाड़ी और सड़क का धुआँ बच्चा और माता दोनों को प्रभावित करता है।', 'वाहन बंद करने का स्थान बदलें और बंद वाहन लें।', 'परिवार का कम प्रदूषण संपर्क', 'लगभग 15–25 मिनट कम बाहर समय'],
-      ['खाना कम धुआँ वाला बनाएं', 'तेल में तलना और खुला धुआँ रसोई की हवा में प्रदूषण बढ़ाता है।', 'ढक्कन, एक्सॉस्ट पंखा और प्रेशर कooker या भाप का इस्तेमाल करें।', 'साफ रसोई और कम धुआँ', 'अनुमान: कम रसोई प्रदूषण'],
-      ['घर की हवा नियंत्रित करें', 'खिड़की खोलने पर बाहर की धुंध अंदर आ सकती है।', 'AQI ज्यादा होने पर खिड़की बंद रखें और हवा बेहतर होने पर थोड़ी देर खोलें।', 'घर के लिए साफ कमरे की हवा', 'अनुमान: साफ कमरे की हवा'],
-    ] : [
-      ['Plan the drop-off route', 'School trips combine vehicle waiting, traffic, and repeated outdoor exposure for parent and child.', 'Choose a no-idling pickup point and enclosed transport before peak traffic.', 'Lower family exposure and fewer idling emissions', '~15–25 min less exposure'],
-      ['Make cooking lower-emission', 'Deep-frying, smoke, and indoor burning add PM2.5 directly around children and the meal area.', 'Use an exhaust fan, lids, covered pans, steaming, or pressure cooking.', 'Cleaner kitchen air and fewer combustion particles', '~30–60% lower cooking particles'],
-      ['Control household ventilation', 'Open windows can pull smog inside; indoor smoke can remain in closed rooms.', 'Close windows during high AQI and air out briefly only after readings improve.', 'Cleaner room air for the family', 'Estimated: cleaner room air'],
-    ],
-    Office: language === 'hi' ? [
-      ['कम प्रदूषण वाली यात्रा', 'व्यस्त सड़क पर पैदल चलने और प्रतीक्षा से प्रदूषण संपर्क बढ़ता है।', 'मेट्रो या बंद वाहन लें और कम ट्रैफिक वाला रास्ता चुनें।', 'कम यात्रा प्रदूषण और कम वाहन उत्सर्जन', 'लगभग 20–30 मिनट कम बाहर समय'],
-      ['ऑफिस में प्रदूषण कम करें', 'सड़क वाली खिड़की और बाहर खाना प्रदूषण के दो हिस्से हो सकते हैं।', 'खिड़की से दूर बैठें और साफ कमरे में ब्रेक लें।', 'काम के समय साफ साँस का माहौल', 'अनुमान: कम ऑफिस प्रदूषण'],
-      ['घर लौटते समय साफ रहें', 'बाहर के कपड़े प्रदूषण को अंदर ला सकते हैं।', 'घर के प्रवेश पर बाहर के कपड़े हटाएं और पंखा या प्यूरीफायर चलाएं।', 'घर के अंदर कम प्रदूषण', 'अनुमान: कम प्रवेश प्रदूषण'],
-    ] : [
-      ['Use a low-exposure commute', 'Walking or waiting near traffic repeatedly raises commuter PM2.5 exposure.', 'Use metro or recirculated vehicle air and choose a route away from congested roads.', 'Lower commute dose and less vehicle emissions', '~20–30 min less exposure'],
-      ['Reduce workday exposure', 'Traffic-facing desks and outdoor lunch breaks create a second exposure peak.', 'Move the desk away from windows and take breaks in enclosed, filtered spaces.', 'Cleaner workday breathing environment', '~15–25 min less exposure'],
-      ['Keep the return clean', 'Outdoor clothing and shoes can carry fine particles into the home or office.', 'Remove outerwear at entry and rinse/wipe exposed surfaces before changing indoor spaces.', 'Lower transfer of outdoor pollution indoors', '~10–20% lower entry contamination'],
-    ],
-    Senior: language === 'hi' ? [
-      ['जरूरी यात्रा कम रखें', 'हृदय या फेफड़ों की समस्या वाले बुजुर्गों को प्रदूषित हवा से अधिक सावधानी चाहिए।', 'काम मिलाकर करें, बंद वाहन लें और ट्रैफिक वाली कतार से बचें।', 'कम प्रदूषण संपर्क', 'लगभग 15–30 मिनट कम बाहर समय'],
-      ['आराम का साफ स्थान', 'बुजुर्ग ज्यादा समय घर में होते हैं और प्रदूषण से जल्दी प्रभावित हो सकते हैं।', 'बेडरूम में HEPA प्यूरीफायर चलाएं और खिड़की बंद रखें।', 'साफ और आरामदायक घर की हवा', 'अनुमान: साफ आरामदायक हवा'],
-      ['लक्षण और थकान देखें', 'सांस फूलना या सीने में दर्द गंभीर समस्या हो सकता है।', 'सख्त सफाई और सीढ़ियां न करें; सांस फूलने पर तुरंत सहायता लें।', 'समय पर सावधानी और सुरक्षित गतिविधि', 'लक्षण गंभीर हों तो तुरंत चिकित्सा सहायता'],
-    ] : [
-      ['Keep essential trips short', 'Heart and lung conditions can make polluted exertion especially risky for older adults.', 'Combine errands, use enclosed transport, and avoid queues beside traffic.', 'Lower exposure burden and transport emissions', '~15–30 min less exposure'],
-      ['Protect the indoor resting zone', 'Older adults spend more time at home and may be sensitive to repeated low-level exposure.', 'Use HEPA filtration in the bedroom or resting room and keep windows closed.', 'Cleaner recovery and resting air', 'Estimated: safer resting air'],
-      ['Watch symptoms and exertion', 'Worsening fatigue or breathlessness can be an early sign to stop exposure.', 'Avoid heavy cleaning or stairs during high AQI and stop for chest pain or severe breathlessness.', 'Earlier action and safer exertion limits', 'Health risk: seek timely care'],
-    ],
-  }
   const status = aqiStatus(air.aqi, language)
   const notifications = useMemo(
     () => buildAirwiseNotifications({
@@ -1729,9 +1628,7 @@ function App() {
         : isNetworkDown
           ? (language === 'hi' ? 'AI बैकएंड सेवा अभी उपलब्ध नहीं है।' : 'AI backend service is currently unavailable.')
           : (rawErr || (language === 'hi' ? 'सहायक अनुरोध विफल रहा।' : 'Assistant request failed.'))
-      const fallbackAdvice = language === 'hi'
-        ? 'अभी के लिए खिड़कियां बंद रखें, भारी ट्रैफिक वाले रास्तों से बचें और व्यायाम घर के अंदर करें।'
-        : 'For now, keep windows closed, avoid heavy traffic routes, and move exercise indoors.'
+      const fallbackAdvice = buildClientNetworkFallbackAdvice({ language, homeAssessment })
       const replyMsg = {
         role: 'assistant',
         text: `${errMsg} ${fallbackAdvice}`,
@@ -1915,7 +1812,11 @@ function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#" aria-label="AirWise AI home">
+        <a
+          className="brand"
+          href="#"
+          aria-label={language === 'hi' ? 'AirWise AI होम' : 'AirWise AI home'}
+        >
           <span className="brand-mark"><Wind size={19} /></span>
           <span>AirWise <strong>AI</strong></span>
         </a>
@@ -1929,7 +1830,15 @@ function App() {
           />
         </form>
         <div className="header-actions">
-          <button className="icon-button" onClick={detectLocation} title="Use my location"><MapPin size={18} /></button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={detectLocation}
+            aria-label={language === 'hi' ? 'मेरा स्थान उपयोग करें' : 'Use my location'}
+            title={language === 'hi' ? 'मेरा स्थान उपयोग करें' : 'Use my location'}
+          >
+            <MapPin size={18} aria-hidden="true" />
+          </button>
           <button
             className="language-button"
             onClick={() => changeAppLanguage(language === 'en' ? 'hi' : 'en')}
@@ -2040,22 +1949,34 @@ function App() {
                       </button>
                     )}
                   </div>
-                  <div className="notifications-tabs" role="tablist" aria-label={language === 'hi' ? 'सूचना फ़िल्टर' : 'Notification filter'}>
+                  <div className="notifications-tabs" role="group" aria-label={language === 'hi' ? 'सूचना फ़िल्टर' : 'Notification filter'}>
                     <button
                       type="button"
-                      role="tab"
-                      aria-selected={notificationFilter === 'unread'}
+                      aria-pressed={notificationFilter === 'unread'}
                       className={`notifications-tab ${notificationFilter === 'unread' ? 'active' : ''}`}
                       onClick={() => setNotificationFilter('unread')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowRight') {
+                          e.preventDefault()
+                          setNotificationFilter('all')
+                          e.currentTarget.nextElementSibling?.focus()
+                        }
+                      }}
                     >
                       {language === 'hi' ? `अपठित (${unreadNotificationsCount})` : `Unread (${unreadNotificationsCount})`}
                     </button>
                     <button
                       type="button"
-                      role="tab"
-                      aria-selected={notificationFilter === 'all'}
+                      aria-pressed={notificationFilter === 'all'}
                       className={`notifications-tab ${notificationFilter === 'all' ? 'active' : ''}`}
                       onClick={() => setNotificationFilter('all')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowLeft') {
+                          e.preventDefault()
+                          setNotificationFilter('unread')
+                          e.currentTarget.previousElementSibling?.focus()
+                        }
+                      }}
                     >
                       {language === 'hi' ? `सभी (${notifications.length})` : `All (${notifications.length})`}
                     </button>
@@ -2330,7 +2251,7 @@ function App() {
           <article className={`card aqi-card ${tourOpen && (tourStep === 0 || (tourStep === 1 && !(cpcb || cpcbLoading))) ? 'tour-highlight' : ''}`}>
             <div className="card-heading">
               <div>
-                <p className="card-label">{ui.current}</p>
+                <h2 className="card-label">{ui.current}</h2>
                 <p className="location"><MapPin size={14} /> {air.city}, {air.country}</p>
                 <p className="data-source">
                   {language === 'hi'
@@ -2395,7 +2316,7 @@ function App() {
           <article className={`card trend-card ${tourOpen && tourStep === 0 ? 'tour-highlight' : ''}`} aria-labelledby="forecast-card-title">
             <div className="card-heading">
               <div>
-                <p className="card-label" id="forecast-card-title">{ui.forecast}</p>
+                <h2 className="card-label" id="forecast-card-title">{ui.forecast}</h2>
                 <p className="location">
                   {language === 'hi'
                     ? 'आगामी घंटों का मॉडल अनुमान · Open-Meteo CAMS'
@@ -2580,9 +2501,9 @@ function App() {
               <>
                 <div className="cpcb-head">
                   <div>
-                    <p className="card-label">
+                    <h2 className="card-label">
                       {language === 'hi' ? 'आधिकारिक CPCB निगरानी स्टेशन (मापा गया)' : 'Official CPCB Station Observation (Measured)'}
-                    </p>
+                    </h2>
                     <p className="location">
                       <MapPin size={13} /> {cpcb.station.name} · {cpcb.station.distanceKm} km {language === 'hi' ? 'दूर' : 'away'} · {cpcb.station.lastUpdateRaw}
                     </p>
@@ -2698,7 +2619,7 @@ function App() {
           <article className={`card action-center-card ${tourOpen && tourStep === 2 ? 'tour-highlight' : ''}`}>
             <div className="card-heading">
               <div>
-                <p className="card-label">{language === 'hi' ? 'आपकी हवा गुणवत्ता कार्य योजना' : 'Your Air Quality Action Plan'}</p>
+                <h2 className="card-label">{language === 'hi' ? 'आपकी हवा गुणवत्ता कार्य योजना' : 'Your Air Quality Action Plan'}</h2>
                 <p className="location">
                   {selectedMemberProfile
                     ? (language === 'hi'
@@ -2925,7 +2846,7 @@ function App() {
         <article className={`card indoor-coach-card ${tourOpen && (tourStep === 3 || tourStep === 4) ? 'tour-highlight' : ''}`}>
           <div className="card-heading">
             <div>
-              <p className="card-label">{language === 'hi' ? 'घर की हवा सुधारें' : 'Improve your indoor air'}</p>
+              <h2 className="card-label">{language === 'hi' ? 'घर की हवा सुधारें' : 'Improve your indoor air'}</h2>
               <p className="location">{language === 'hi' ? 'आपके बजट और कमरे के अनुसार' : 'Based on your setup and budget'}</p>
             </div>
             <House size={18} />
@@ -2950,7 +2871,7 @@ function App() {
         <article className={`card decision-card ${tourOpen && tourStep === 5 ? 'tour-highlight' : ''}`}>
           <div className="card-heading">
             <div>
-              <p className="card-label">{language === 'hi' ? 'स्मार्ट विकल्प तुलना' : 'Smart choice comparison'}</p>
+              <h2 className="card-label">{language === 'hi' ? 'स्मार्ट विकल्प तुलना' : 'Smart choice comparison'}</h2>
               <p className="location">
                 {decisionChoice === 'metro'
                   ? (language === 'hi'
@@ -3193,9 +3114,9 @@ function App() {
         <section className="card aq101-section" aria-labelledby="aq101-title">
           <div className="card-heading">
             <div>
-              <p className="card-label" id="aq101-title">
+              <h2 className="card-label" id="aq101-title">
                 {language === 'hi' ? 'वायु गुणवत्ता 101 — अपनी हवा को समझें' : 'Air Quality 101 — Understand your air'}
-              </p>
+              </h2>
               <p className="location">
                 {language === 'hi'
                   ? 'वायु प्रदूषण के बारे में नए हैं? जानें कि ये नंबर क्या बताते हैं और रोज़मर्रा के जीवन पर क्या असर पड़ता है।'

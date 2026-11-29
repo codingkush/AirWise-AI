@@ -184,7 +184,7 @@ body {
 @keyframes skeleton-pulse { 0%, 100% { opacity:1; } 50% { opacity:.48; } }
 @keyframes backend-pulse { 0%, 100% { opacity:1; transform:scale(1); } 50% { opacity:.45; transform:scale(.88); } }
 @media (prefers-reduced-motion: reduce) {
-  .refresh-button.spinning, .refresh-button .spinning, .backend-status-dot, .skeleton-circle, .skeleton-line, .skeleton-chart, .skeleton-chip, .skeleton-pill { animation:none !important; }
+  .refresh-button.spinning, .refresh-button .spinning, .backend-status-dot, .skeleton-circle, .skeleton-line, .skeleton-chart, .skeleton-chip, .skeleton-pill, .thinking-dots i, .send-spinner { animation:none !important; }
   .action-accordion-panel, .action-chevron, .action-accordion-trigger, .action-center-item, .action-check, .impact-bar-fill, .pollutants-guide-link, .numbers-guide-card { transition:none !important; }
   .coach-what-panel, .coach-what-trigger svg, .decision-content-enter, .decision-tabs button, .aq101-panel, .aq101-trigger svg, .aq101-item { transition:none !important; animation:none !important; }
 }
