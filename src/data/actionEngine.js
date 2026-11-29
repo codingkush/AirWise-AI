@@ -1,3 +1,5 @@
+import { safeStorageGetJson } from './storage.js'
+
 export const HEALTH_SENSITIVITY_OPTIONS = [
   { id: 'asthma', en: 'Asthma or other respiratory condition', hi: 'अस्थमा या अन्य श्वसन स्थिति' },
   { id: 'heart', en: 'Heart or cardiovascular condition', hi: 'हृदय या रक्तवाहिका संबंधी स्थिति' },
@@ -88,20 +90,16 @@ export function normalizeMember(raw, index = 0) {
 }
 
 export function loadHouseholdMembers() {
-  try {
-    const raw = JSON.parse(localStorage.getItem('airwise-household'))
-    if (Array.isArray(raw)) {
-      const seenIds = new Set()
-      return raw
-        .map((item, idx) => normalizeMember(item, idx))
-        .filter((member) => {
-          if (seenIds.has(member.id)) return false
-          seenIds.add(member.id)
-          return true
-        })
-    }
-  } catch {
-    // Fall through to defaults
+  const raw = safeStorageGetJson('airwise-household', null)
+  if (Array.isArray(raw)) {
+    const seenIds = new Set()
+    return raw
+      .map((item, idx) => normalizeMember(item, idx))
+      .filter((member) => {
+        if (seenIds.has(member.id)) return false
+        seenIds.add(member.id)
+        return true
+      })
   }
   return DEFAULT_HOUSEHOLD_MEMBERS
 }

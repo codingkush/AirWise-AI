@@ -13,17 +13,9 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
-  TrainFront,
-  Dumbbell,
   House,
   Wind,
   X,
-  Bookmark,
-  Check,
-  Clock,
-  Pencil,
-  Trash2,
-  UserPlus,
   Info,
   BookOpen,
   Flame,
@@ -32,20 +24,23 @@ import {
   Moon,
   Monitor,
   History,
-  Plus,
-  MessageSquare,
   Shield,
   FlaskConical,
   PlayCircle,
+  Plus,
+  MessageSquare,
 } from 'lucide-react'
 import './App.css'
-import CustomSelect from './components/CustomSelect.jsx'
 import AtmosphericParticles from './components/AtmosphericParticles.jsx'
+import ActionPlanCard from './components/ActionPlanCard.jsx'
+import SmartChoiceCard from './components/SmartChoiceCard.jsx'
+import AirQualityEducationSection from './components/AirQualityEducationSection.jsx'
+import { HomeAssessmentModal, HouseholdMemberModal, LowBudgetModal } from './components/HouseholdModals.jsx'
+import { ConversationHistoryModal, PollutantExplainerModal, PrivacyDataModal, SetupPreferencesModal, WelcomeModal } from './components/InfoModals.jsx'
 import { buildAirwiseNotifications, markAllNotificationsAsRead, markNotificationAsRead } from './data/notifications'
 import { computeTourCardPosition, detectPairCardLayout } from './data/tourPositioning'
-import { getLocalDateKey, getMemberCompletion, normalizeProgressStore, toggleMemberAction } from './data/dailyProgress'
-import { EXERCISE_ACTIVITIES, TRANSPORT_MODES, getExerciseGuidance, getTransportModeComparison, updateTransportModeSelection } from './data/smartChoice'
-import { buildClientNetworkFallbackAdvice } from './data/assistantFallback.js'
+import { getLocalDateKey, getMemberCompletion, normalizeProgressStore } from './data/dailyProgress'
+import { requestAssistantReply } from './data/assistantClient.js'
 import { safeStorageGet, safeStorageGetJson, safeStorageRemove, safeStorageSet, safeStorageSetJson } from './data/storage.js'
 import {
   getGreetingMessage,
@@ -62,116 +57,28 @@ import {
 } from './data/indoorAdvisor.js'
 import {
   DEFAULT_HOUSEHOLD_MEMBERS,
-  HEALTH_SENSITIVITY_OPTIONS,
   normalizeHealthSensitivities,
   loadHouseholdMembers,
   normalizeMember,
   buildPersonalizedActionPlan,
-  localizeValue,
-  localizeRoutine,
 } from './data/actionEngine.js'
 import { buildForecastChartModel } from './data/forecastHelpers.js'
-
-const DEMO_HOUSEHOLD_MEMBERS = [
-  {
-    id: 'demo-aarav',
-    name: 'Aarav (Demo)',
-    relationship: 'Self',
-    role: 'Office',
-    routine: 'Metro + walk · Evening run',
-    sensitivity: 'None',
-    travelPreference: 'Walking or cycling',
-    outdoorActivity: 'Moderate',
-    indoorEquipment: 'No purifier',
-    healthSensitivities: [],
-    shareHealthWithAi: false,
-  },
-  {
-    id: 'demo-meera',
-    name: 'Meera (Demo)',
-    relationship: 'Parent',
-    role: 'Mother',
-    routine: 'Home · Gas & frying',
-    sensitivity: 'None',
-    travelPreference: 'Short errands',
-    outdoorActivity: 'Light',
-    indoorEquipment: 'Window fan',
-  },
-  {
-    id: 'demo-kabir',
-    name: 'Kabir (Demo)',
-    relationship: 'Child',
-    role: 'Student',
-    routine: 'School sports · Cricket',
-    sensitivity: 'Child',
-    travelPreference: 'School bus / car',
-    outdoorActivity: 'High',
-    indoorEquipment: 'No purifier',
-  },
-  {
-    id: 'demo-dadi',
-    name: 'Dadi (Demo)',
-    relationship: 'Senior',
-    role: 'Senior',
-    routine: 'Morning walk · Rest at home',
-    sensitivity: 'Senior',
-    travelPreference: 'Essential trips only',
-    outdoorActivity: 'Low',
-    indoorEquipment: 'HEPA purifier',
-  },
-]
-
-const DEMO_PREFERENCES = {
-  sensitivity: 'Asthma',
-  commute: 'Public transport',
-  indoor: 'Window fan',
-  cooking: 'Gas',
-  budget: 'Low cost',
-}
-
-const DEMO_HOME_ASSESSMENT = {
-  completed: true,
-  rooms: '2-3 rooms',
-  ventilation: 'Single-side windows',
-  cookingFuel: 'Gas',
-  exhaust: 'No exhaust',
-  purifier: 'None',
-  indoorSmoke: 'Incense / candles',
-  kitchenLayout: 'Shared with living space',
-}
 import {
   getPollutantExplainer,
   getNumbersGuide,
   getAirQuality101Topics,
 } from './data/airQualityEducation.js'
-
-function getCpcbUnavailableMessage(cpcb, language) {
-  const isHi = language === 'hi'
-  const code = cpcb?.errorCode || 'UPSTREAM_ERROR'
-  if (code === 'NO_NEARBY_STATION') {
-    return isHi
-      ? '50 km के भीतर कोई आधिकारिक CPCB निगरानी स्टेशन उपलब्ध नहीं है — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
-      : 'No nearby official CPCB monitoring station available within 50 km — showing Open-Meteo CAMS modelled US AQI.'
-  }
-  if (code === 'OUTSIDE_INDIA') {
-    return isHi
-      ? 'आधिकारिक CPCB स्टेशन केवल भारत के लिए हैं — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
-      : 'Official CPCB stations cover India only — showing Open-Meteo CAMS modelled US AQI.'
-  }
-  if (code === 'BACKEND_UNREACHABLE' || code === 'NETWORK_ERROR') {
-    return isHi
-      ? 'स्थानीय CPCB बैकएंड सेवा से कनेक्ट नहीं हो सका — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
-      : 'Could not connect to the local CPCB backend service — showing Open-Meteo CAMS modelled US AQI.'
-  }
-  if (code === 'TIMEOUT') {
-    return isHi
-      ? 'आधिकारिक CPCB अनुरोध का समय समाप्त हो गया — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
-      : 'Official CPCB request timed out — showing Open-Meteo CAMS modelled US AQI.'
-  }
-  return isHi
-    ? 'आधिकारिक CPCB सेवा अस्थायी रूप से अनुपलब्ध है — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
-    : 'Official CPCB service temporarily unavailable — showing Open-Meteo CAMS modelled US AQI.'
-}
+import {
+  DEMO_HOUSEHOLD_MEMBERS,
+  DEMO_PREFERENCES,
+  DEMO_HOME_ASSESSMENT,
+  DEFAULT_LOCATION,
+  createEmptyAir,
+  aqiStatus,
+  getPollutantSeverity,
+  getCpcbUnavailableMessage,
+  formatAssistantText,
+} from './data/appHelpers.js'
 
 function getTimeGreeting(language) {
   const hour = new Date().getHours()
@@ -183,13 +90,6 @@ function getTimeGreeting(language) {
   if (hour < 12) return 'Good morning'
   if (hour < 17) return 'Good afternoon'
   return 'Good evening'
-}
-
-const DEFAULT_LOCATION = {
-  city: 'New Delhi',
-  country: 'India',
-  latitude: 28.6139,
-  longitude: 77.209,
 }
 
 function loadSavedLocation() {
@@ -209,75 +109,6 @@ function saveLocation(loc) {
   })
 }
 
-function createEmptyAir(loc) {
-  return {
-    city: loc.city,
-    country: loc.country,
-    latitude: loc.latitude,
-    longitude: loc.longitude,
-    aqi: null,
-    pm25: null,
-    pm10: null,
-    o3: null,
-    no2: null,
-    co: null,
-    so2: null,
-    timestamp: null,
-    units: {},
-  }
-}
-
-// US EPA / WHO-aligned concentration breakpoints (µg/m³) for pollutant severity badges
-function getPollutantSeverity(type, value, language) {
-  const isHi = language === 'hi'
-  if (!Number.isFinite(value)) {
-    return { label: isHi ? 'अनुपलब्ध' : 'N/A', tone: 'muted' }
-  }
-  const labels = {
-    good: isHi ? 'कम' : 'Good',
-    moderate: isHi ? 'सामान्य' : 'Moderate',
-    elevated: isHi ? 'बढ़ा हुआ' : 'Elevated',
-    high: isHi ? 'उच्च' : 'High',
-  }
-  if (type === 'pm25') {
-    if (value <= 12) return { label: labels.good, tone: 'good' }
-    if (value <= 35.4) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 55.4) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'pm10') {
-    if (value <= 54) return { label: labels.good, tone: 'good' }
-    if (value <= 154) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 254) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'o3') {
-    if (value <= 100) return { label: labels.good, tone: 'good' }
-    if (value <= 160) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 200) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'no2') {
-    if (value <= 40) return { label: labels.good, tone: 'good' }
-    if (value <= 100) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 200) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'co') {
-    if (value <= 4.4) return { label: labels.good, tone: 'good' }
-    if (value <= 9.4) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 12.4) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'so2') {
-    if (value <= 40) return { label: labels.good, tone: 'good' }
-    if (value <= 120) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 250) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  return { label: labels.moderate, tone: 'moderate' }
-}
-
 function formatReadingTime(isoTime, fallbackDate) {
   if (isoTime) {
     const parsed = new Date(isoTime)
@@ -289,35 +120,6 @@ function formatReadingTime(isoTime, fallbackDate) {
     return fallbackDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   }
   return null
-}
-
-function formatAssistantText(text) {
-  return text
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/\*\*(.*?)\*\*/g, '$1')
-    .replace(/^\*\s+/gm, '• ')
-}
-
-function aqiStatus(value, language) {
-  if (!Number.isFinite(value)) {
-    return language === 'hi'
-      ? { label: 'डेटा अनुपलब्ध', tone: 'muted', advice: 'वर्तमान वायु गुणवत्ता डेटा लोड नहीं हो सका।' }
-      : { label: 'Unavailable', tone: 'muted', advice: 'Current air quality data could not be loaded.' }
-  }
-  if (language === 'hi') {
-    if (value <= 50) return { label: 'अच्छी', tone: 'good', advice: 'हवा की गुणवत्ता संतोषजनक है।' }
-    if (value <= 100) return { label: 'सामान्य', tone: 'moderate', advice: 'संवेदनशील लोगों को सावधानी बरतनी चाहिए।' }
-    if (value <= 150) return { label: 'संवेदनशील के लिए अस्वस्थ', tone: 'sensitive', advice: 'लंबी बाहरी गतिविधि कम करें।' }
-    if (value <= 200) return { label: 'अस्वस्थ', tone: 'unhealthy', advice: 'जहां संभव हो बाहर का समय कम करें।' }
-    if (value <= 300) return { label: 'बहुत अस्वस्थ', tone: 'very', advice: 'बाहरी गतिविधि से बचें।' }
-    return { label: 'खतरनाक', tone: 'hazardous', advice: 'घर के अंदर रहें और हवा साफ रखें।' }
-  }
-  if (value <= 50) return { label: 'Good', tone: 'good', advice: 'Air quality is satisfactory.' }
-  if (value <= 100) return { label: 'Moderate', tone: 'moderate', advice: 'Sensitive people should take care.' }
-  if (value <= 150) return { label: 'Unhealthy for Sensitive', tone: 'sensitive', advice: 'Reduce prolonged outdoor exertion.' }
-  if (value <= 200) return { label: 'Unhealthy', tone: 'unhealthy', advice: 'Limit outdoor time where possible.' }
-  if (value <= 300) return { label: 'Very Unhealthy', tone: 'very', advice: 'Avoid outdoor activity.' }
-  return { label: 'Hazardous', tone: 'hazardous', advice: 'Stay indoors and keep air clean.' }
 }
 
 function App() {
@@ -374,19 +176,13 @@ function App() {
     shareHealthWithAi: false,
   })
   const [decisionChoice, setDecisionChoice] = useState('metro')
-  const [transportModeA, setTransportModeA] = useState('metro')
-  const [transportModeB, setTransportModeB] = useState('motorbike')
-  const [transportDistanceKm, setTransportDistanceKm] = useState(8)
-  const [exerciseActivity, setExerciseActivity] = useState('walking')
   const [cityQuery, setCityQuery] = useState('')
   const [profile, setProfile] = useState('Family')
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
   const [homeAssessmentOpen, setHomeAssessmentOpen] = useState(false)
   const [lowBudgetOpen, setLowBudgetOpen] = useState(false)
-  const [showSavedOnly, setShowSavedOnly] = useState(false)
   const [activePollutantId, setActivePollutantId] = useState(null)
-  const [open101Topic, setOpen101Topic] = useState('what-is-pollution')
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false)
   const [notificationFilter, setNotificationFilter] = useState('unread')
   const [readNotificationIds, setReadNotificationIds] = useState(() => {
@@ -1093,6 +889,7 @@ function App() {
         clearTimeout(healthRetryTimerRef.current)
       }
     }
+    // Intentionally runs only on initial mount to schedule the first fetch and health check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -1547,11 +1344,8 @@ function App() {
           }
         : null
 
-      const response = await fetch('/api/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
+      const replyMsg = await requestAssistantReply({
+        payload: {
           message: text,
           history: historySnapshot,
           aqi: air.aqi,
@@ -1576,65 +1370,12 @@ function App() {
             so2: air.so2,
             timestamp: air.timestamp,
           },
-        }),
+        },
+        signal: controller.signal,
+        language,
+        homeAssessment,
+        isHealthSharingActive,
       })
-      const rawBody = await response.text()
-      let result = null
-      try {
-        result = rawBody ? JSON.parse(rawBody) : null
-      } catch {
-        result = null
-      }
-      if (!response.ok) {
-        if (result?.text || result?.answer) {
-          const replyMsg = {
-            role: 'assistant',
-            text: result.text || result.answer,
-            recommendations: result.recommendations || [],
-            dataStatusLabel: result.data_status || '',
-            source: result.source || 'fallback',
-            model: result.model || 'AirWise local safety engine',
-            fallbackReason: result.fallbackReason || result.error || '',
-            ...(isHealthSharingActive ? { healthShared: true } : {}),
-          }
-          const finalMessages = [...baseMessages, userMessage, replyMsg]
-          setMessages(finalMessages)
-          persistTurnToConversation(finalMessages)
-          return
-        }
-        throw new Error(result?.error || `Assistant service error (HTTP ${response.status}).`)
-      }
-      if (!result?.text && !result?.answer) {
-        throw new Error('Assistant returned an empty or invalid response.')
-      }
-      const replyMsg = {
-        role: 'assistant',
-        text: result.answer || result.text,
-        recommendations: Array.isArray(result.recommendations) ? result.recommendations : [],
-        dataStatusLabel: result.data_status || '',
-        source: result.source || 'openrouter',
-        model: result.model || '',
-        fallbackReason: result.fallbackReason || '',
-        ...(isHealthSharingActive ? { healthShared: true } : {}),
-      }
-      const finalMessages = [...baseMessages, userMessage, replyMsg]
-      setMessages(finalMessages)
-      persistTurnToConversation(finalMessages)
-    } catch (error) {
-      const rawErr = error?.message || ''
-      const isNetworkDown = rawErr === 'Failed to fetch' || error?.name === 'TypeError'
-      const errMsg = error?.name === 'AbortError'
-        ? (language === 'hi' ? 'सहायक अनुरोध का समय समाप्त हो गया।' : 'Assistant request timed out.')
-        : isNetworkDown
-          ? (language === 'hi' ? 'AI बैकएंड सेवा अभी उपलब्ध नहीं है।' : 'AI backend service is currently unavailable.')
-          : (rawErr || (language === 'hi' ? 'सहायक अनुरोध विफल रहा।' : 'Assistant request failed.'))
-      const fallbackAdvice = buildClientNetworkFallbackAdvice({ language, homeAssessment })
-      const replyMsg = {
-        role: 'assistant',
-        text: `${errMsg} ${fallbackAdvice}`,
-        source: 'error',
-        model: 'Client safety fallback',
-      }
       const finalMessages = [...baseMessages, userMessage, replyMsg]
       setMessages(finalMessages)
       persistTurnToConversation(finalMessages)
@@ -2616,229 +2357,35 @@ function App() {
         </div>
 
         <section className="lower-grid">
-          <article className={`card action-center-card ${tourOpen && tourStep === 2 ? 'tour-highlight' : ''}`}>
-            <div className="card-heading">
-              <div>
-                <h2 className="card-label">{language === 'hi' ? 'आपकी हवा गुणवत्ता कार्य योजना' : 'Your Air Quality Action Plan'}</h2>
-                <p className="location">
-                  {selectedMemberProfile
-                    ? (language === 'hi'
-                        ? `${localizeValue(selectedMemberProfile.name, true)} के लिए व्यक्तिगत सलाह`
-                        : `Personalized plan for ${selectedMemberProfile.name}`)
-                    : (language === 'hi' ? 'सामान्य घरेलू सलाह' : 'General household guidance')}
-                </p>
-              </div>
-              <div className="action-header-controls">
-                <button type="button" className="add-member-btn" onClick={openAddMemberModal}>
-                  <UserPlus size={13} />
-                  <span>{language === 'hi' ? 'सदस्य जोड़ें' : 'Add member'}</span>
-                </button>
-                <span className="spark-badge">
-                  <Sparkles size={14} />{' '}
-                  {selectedMemberProfile
-                    ? localizeValue(selectedMemberProfile.name, language === 'hi')
-                    : (language === 'hi' ? 'परिवार' : 'Household')} · AQI {air.aqi ?? '--'}
-                </span>
-              </div>
-            </div>
-            {activeHouseholdList.length > 0 ? (
-              <div className="household-strip">
-                {activeHouseholdList.map((member) => {
-                  const displayName = localizeValue(member.name, language === 'hi')
-                  const displayRoutine = localizeRoutine(member.routine || member.detail, language === 'hi')
-                  return (
-                    <div
-                      key={member.id}
-                      className={`household-card ${selectedMemberProfile?.id === member.id ? 'selected' : ''}`}
-                    >
-                      <button
-                        type="button"
-                        className="household-select-btn"
-                        onClick={() => {
-                          if (demoMode) {
-                            setDemoSelectedId(member.id)
-                          } else {
-                            setSelectedMemberId(member.id)
-                            setProfile(member.role)
-                          }
-                          setSelectedAction(0)
-                      setExpandedActionIndex(0)
-                        }}
-                      >
-                        <span>{displayName[0]}</span>
-                        <div>
-                          <strong>{displayName}</strong>
-                          <small>{displayRoutine}</small>
-                        </div>
-                      </button>
-                      {!demoMode && (
-                        <button
-                          type="button"
-                          className="household-edit-btn"
-                          aria-label={language === 'hi' ? `${displayName} संपादित करें` : `Edit ${displayName}`}
-                          title={language === 'hi' ? `${displayName} संपादित करें` : `Edit ${displayName}`}
-                          onClick={(event) => openEditMemberModal(member, event)}
-                        >
-                          <Pencil size={12} />
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <div className="household-empty">
-                <span>
-                  {language === 'hi'
-                    ? 'अभी कोई परिवार सदस्य नहीं है। व्यक्तिगत सलाह के लिए सदस्य जोड़ें।'
-                    : 'No household members yet. Add a member for tailored recommendations.'}
-                </span>
-                <button type="button" onClick={openAddMemberModal}>
-                  <UserPlus size={13} />
-                  <span>{language === 'hi' ? 'सदस्य जोड़ें' : 'Add member'}</span>
-                </button>
-              </div>
-            )}
-
-            <div className="daily-progress-panel" aria-label={ui.impact}>
-              <div className="daily-progress-row">
-                <div className="daily-progress-left">
-                  <span className="daily-progress-title">{ui.impact}</span>
-                  <span className="daily-progress-metric">
-                    <strong>{progress}</strong> {language === 'hi' ? 'पूर्ण कार्य' : 'Completed'}
-                  </span>
-                </div>
-                <div className="daily-progress-center">
-                  <div
-                    className="impact-bar"
-                    role="progressbar"
-                    aria-valuenow={completionPercent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-label={ui.progress}
-                  >
-                    <div className="impact-bar-fill" style={{ width: `${completionPercent}%` }} />
-                  </div>
-                  <span className="impact-score">{completionPercent}%</span>
-                </div>
-                <div className="daily-progress-right">
-                  <span className="daily-progress-metric">
-                    <strong>{actionCenter.length - progress}</strong> {language === 'hi' ? 'शेष कार्य' : 'Remaining'}
-                  </span>
-                </div>
-              </div>
-              <small className="daily-progress-note">
-                {language === 'hi'
-                  ? 'व्यक्तिगत कार्य पूर्णता ट्रैकिंग (कोई मापा गया उत्सर्जन दावा नहीं)'
-                  : 'Personal action completion tracking (no measured emission claim).'}
-              </small>
-            </div>
-
-            <p className="action-helper-note">
-              {language === 'hi'
-                ? 'दैनिक प्रगति अपडेट करने के लिए किसी कार्य को पूरा करने के बाद गोले पर टैप करें।'
-                : 'Tap the circle when you\'ve completed an action to update your daily progress.'}
-            </p>
-            <div className="action-center-list">
-              {actionCenter.map((action, index) => {
-                const isDone = Boolean(completed[index])
-                const isExpanded = expandedActionIndex === index
-                const panelId = `action-details-${action.id}`
-                const triggerId = `action-trigger-${action.id}`
-                const priorityLabel = language === 'hi'
-                  ? ({ high: 'उच्च प्राथमिकता', medium: 'मध्यम', low: 'सामान्य' }[action.priority] || 'मध्यम')
-                  : ({ high: 'High priority', medium: 'Medium', low: 'Low' }[action.priority] || 'Medium')
-                const evidenceParts = [...new Set(
-                  String(action.evidence || '')
-                    .split(/\s+·\s+/)
-                    .map((part) => part.trim())
-                    .filter(Boolean),
-                )]
-                return (
-                  <article key={action.id} className={`action-center-item priority-${action.priority} ${isDone ? 'done' : ''} ${isExpanded ? 'expanded' : ''}`}>
-                    <div className="action-card-header">
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={isDone}
-                        className="action-check"
-                        aria-label={isDone
-                          ? (language === 'hi' ? `"${action.title}" को अपूर्ण चिह्नित करें` : `Mark "${action.title}" as incomplete`)
-                          : (language === 'hi' ? `"${action.title}" को पूर्ण चिह्नित करें` : `Mark "${action.title}" as completed`)}
-                        onClick={() => setMemberProgress((old) => (
-                          toggleMemberAction(old, activeMemberKey, action, actionCenter, isDone, getLocalDateKey())
-                        ))}
-                      >
-                        {isDone ? <Check size={14} strokeWidth={2.6} /> : index + 1}
-                      </button>
-                      <h3 className="action-card-title">{action.title}</h3>
-                      <div className="action-card-badges">
-                        <span className={`priority-badge ${action.priority}`}>{priorityLabel}</span>
-                        {isDone && (
-                          <span className="action-done-badge">{language === 'hi' ? 'पूर्ण' : 'Completed'}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="action-card-what">{action.what}</p>
-
-                    <div className="action-card-toggle-row">
-                      <button
-                        type="button"
-                        id={triggerId}
-                        className="action-accordion-trigger"
-                        aria-expanded={isExpanded}
-                        aria-controls={panelId}
-                        onClick={() => setExpandedActionIndex((curr) => (curr === index ? null : index))}
-                      >
-                        <span>
-                          {isExpanded
-                            ? (language === 'hi' ? 'विवरण छुपाएं' : 'Hide details')
-                            : (language === 'hi' ? 'विवरण देखें' : 'View details')}
-                        </span>
-                        <ChevronRight size={15} className="action-chevron" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    <div
-                      id={panelId}
-                      role="region"
-                      aria-labelledby={triggerId}
-                      aria-hidden={!isExpanded}
-                      className="action-accordion-panel"
-                    >
-                      <div className="action-accordion-inner">
-                        <div className="action-why-box">
-                          <span className="action-why-label">{language === 'hi' ? 'यह क्यों ज़रूरी है' : 'Why this matters'}</span>
-                          <p>{action.why}</p>
-                        </div>
-
-                        {evidenceParts.length > 0 && (
-                          <div className="action-evidence-box">
-                            <span className="action-evidence-label">
-                              <Info size={13} aria-hidden="true" />
-                              <span>{language === 'hi' ? 'आधार डेटा' : 'Supporting data'}</span>
-                            </span>
-                            <div className="action-evidence-chips">
-                              {evidenceParts.map((part, partIdx) => (
-                                <span key={`${action.id}-ev-${partIdx}`} className="action-data-chip">{part}</span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="action-card-footer">
-                          <Clock size={14} aria-hidden="true" />
-                          <span className="action-time-label">{language === 'hi' ? 'कब करें' : 'Best timing'}</span>
-                          <strong>{action.when}</strong>
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
-          </article>
+          <ActionPlanCard
+            language={language}
+            ui={ui}
+            tourHighlight={tourOpen && tourStep === 2}
+            demoMode={demoMode}
+            airAqi={air.aqi}
+            activeHouseholdList={activeHouseholdList}
+            selectedMemberProfile={selectedMemberProfile}
+            activeMemberKey={activeMemberKey}
+            actionCenter={actionCenter}
+            completed={completed}
+            progress={progress}
+            completionPercent={completionPercent}
+            expandedActionIndex={expandedActionIndex}
+            onSelectMember={(member) => {
+              if (demoMode) {
+                setDemoSelectedId(member.id)
+              } else {
+                setSelectedMemberId(member.id)
+                setProfile(member.role)
+              }
+              setSelectedAction(0)
+              setExpandedActionIndex(0)
+            }}
+            onOpenAddMember={openAddMemberModal}
+            onOpenEditMember={openEditMemberModal}
+            onToggleAction={setMemberProgress}
+            onToggleExpand={(index) => setExpandedActionIndex((curr) => (curr === index ? null : index))}
+          />
         </section>
       </div>
 
@@ -2868,1025 +2415,123 @@ function App() {
           </div>
         </article>
 
-        <article className={`card decision-card ${tourOpen && tourStep === 5 ? 'tour-highlight' : ''}`}>
-          <div className="card-heading">
-            <div>
-              <h2 className="card-label">{language === 'hi' ? 'स्मार्ट विकल्प तुलना' : 'Smart choice comparison'}</h2>
-              <p className="location">
-                {decisionChoice === 'metro'
-                  ? (language === 'hi'
-                      ? `उदाहरणात्मक अनुमान · ${transportDistanceKm} km यात्रा (लाइव ट्रैफिक या ट्रांज़िट पूर्वानुमान नहीं)`
-                      : `Illustrative estimates · ${transportDistanceKm} km journey (not live traffic or transit predictions)`)
-                  : (language === 'hi'
-                      ? 'वायु-गुणवत्ता आधारित व्यायाम मार्गदर्शन'
-                      : 'Air-quality-aware exercise guidance')}
-              </p>
-            </div>
-          </div>
-          <div className="decision-tabs">
-            <button type="button" className={decisionChoice === 'metro' ? 'selected' : ''} onClick={() => setDecisionChoice('metro')}>
-              <TrainFront size={16} /><span>{language === 'hi' ? 'यात्रा साधन तुलना' : 'Transport comparison'}</span>
-            </button>
-            <button type="button" className={decisionChoice === 'exercise' ? 'selected' : ''} onClick={() => setDecisionChoice('exercise')}>
-              <Dumbbell size={16} /><span>{language === 'hi' ? 'बाहर बनाम अंदर व्यायाम' : 'Outdoor vs indoor exercise'}</span>
-            </button>
-          </div>
-          {decisionChoice === 'metro' ? (() => {
-            const leftMode = getTransportModeComparison(transportModeA, transportDistanceKm, air, language)
-            const rightMode = getTransportModeComparison(transportModeB, transportDistanceKm, air, language)
-            const comparisonColumns = [
-              { key: 'mode-a', mode: leftMode },
-              { key: 'mode-b', mode: rightMode },
-            ]
-            const modeOptions = TRANSPORT_MODES.map((m) => ({
-              value: m.id,
-              label: language === 'hi' ? m.labelHi : m.labelEn,
-            }))
-            const comparisonRows = [
-              {
-                id: 'traffic',
-                label: language === 'hi' ? 'ट्रैफिक संपर्क' : 'Traffic exposure',
-                left: leftMode.traffic,
-                right: rightMode.traffic,
-              },
-              {
-                id: 'breathing',
-                label: language === 'hi' ? 'सांस की तीव्रता' : 'Breathing intensity',
-                left: leftMode.breathing,
-                right: rightMode.breathing,
-              },
-              {
-                id: 'tradeoff',
-                label: language === 'hi' ? 'मुख्य समझौता' : 'Main trade-off',
-                left: leftMode.prosCons,
-                right: rightMode.prosCons,
-              },
-            ]
-            return (
-              <div className="decision-transport-wrap decision-content-enter" key="transport">
-                <div className="decision-controls">
-                  <div className="decision-select-field">
-                    <small>{language === 'hi' ? 'विकल्प A' : 'Mode A'}</small>
-                    <CustomSelect
-                      value={transportModeA}
-                      onChange={(mode) => {
-                        const [nextModeA, nextModeB] = updateTransportModeSelection(transportModeA, transportModeB, 'a', mode)
-                        setTransportModeA(nextModeA)
-                        setTransportModeB(nextModeB)
-                      }}
-                      options={modeOptions}
-                      ariaLabel={language === 'hi' ? 'पहला यात्रा साधन चुनें' : 'Select first transport mode'}
-                    />
-                  </div>
-                  <div className="decision-select-field">
-                    <small>{language === 'hi' ? 'विकल्प B' : 'Mode B'}</small>
-                    <CustomSelect
-                      value={transportModeB}
-                      onChange={(mode) => {
-                        const [nextModeA, nextModeB] = updateTransportModeSelection(transportModeA, transportModeB, 'b', mode)
-                        setTransportModeA(nextModeA)
-                        setTransportModeB(nextModeB)
-                      }}
-                      options={modeOptions}
-                      ariaLabel={language === 'hi' ? 'दूसरा यात्रा साधन चुनें' : 'Select second transport mode'}
-                    />
-                  </div>
-                  <div className="decision-distance-field">
-                    <small>{language === 'hi' ? 'दूरी (km)' : 'Distance (km)'}</small>
-                    <div className="decision-distance-pills">
-                      {[3, 8, 15].map((km) => (
-                        <button
-                          key={km}
-                          type="button"
-                          className={transportDistanceKm === km ? 'selected' : ''}
-                          onClick={() => setTransportDistanceKm(km)}
-                        >
-                          {km} km
-                        </button>
-                      ))}
-                      <input
-                        type="number"
-                        min={1}
-                        max={50}
-                        value={transportDistanceKm}
-                        aria-label={language === 'hi' ? 'यात्रा दूरी किलोमीटर में' : 'Journey distance in kilometers'}
-                        onChange={(e) => {
-                          const v = Number(e.target.value)
-                          if (Number.isFinite(v)) setTransportDistanceKm(Math.max(1, Math.min(50, Math.round(v))))
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-                <p className="decision-table-scroll-hint">
-                  {language === 'hi'
-                    ? 'पूरी तुलना देखने के लिए क्षैतिज रूप से स्क्रॉल करें।'
-                    : 'Swipe or scroll horizontally to see the full comparison.'}
-                </p>
-                <div
-                  className="decision-table-scroll"
-                  role="region"
-                  aria-label={language === 'hi' ? 'यात्रा साधनों की तुलना तालिका' : 'Transport comparison table'}
-                  tabIndex={0}
-                >
-                  <table
-                    className="decision-comparison-table"
-                    aria-label={language === 'hi' ? 'यात्रा साधनों की तुलना' : 'Transport mode comparison'}
-                  >
-                    <colgroup>
-                      <col className="decision-comparison-label-column" />
-                      <col />
-                      <col />
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th scope="col">{language === 'hi' ? 'तुलना' : 'Compare'}</th>
-                        {comparisonColumns.map(({ key, mode }) => (
-                          <th key={key} scope="col">
-                            <div className="decision-comparison-mode">
-                              <div className="decision-comparison-heading">
-                                <span>{mode.label}</span>
-                                <strong className="decision-comparison-time">{mode.travelTime}</strong>
-                              </div>
-                              <small className="decision-speed-note">{mode.speedAssumption}</small>
-                              <small className="decision-exposure-summary">
-                                <span>{language === 'hi' ? 'संपर्क:' : 'Exposure:'}</span> {mode.exposure}
-                              </small>
-                            </div>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {comparisonRows.map((row) => (
-                        <tr key={row.id}>
-                          <th scope="row">{row.label}</th>
-                          <td>{row.left}</td>
-                          <td>{row.right}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="decision-meta-note">
-                  {language === 'hi'
-                    ? `मॉडल-आधारित परिवेशी Open-Meteo CAMS AQI (${air.aqi ?? '--'}); यह व्यक्तिगत संपर्क का माप नहीं है। कोई परिवहन साधन हर स्थिति में सबसे सुरक्षित नहीं है।`
-                    : `Modelled ambient Open-Meteo CAMS AQI (${air.aqi ?? '--'}); this is not a measurement of personal exposure. No transport mode is universally safest.`}
-                </p>
-              </div>
-            )
-          })() : (() => {
-            const ex = getExerciseGuidance({
-              activityId: exerciseActivity,
-              air,
-              cpcb,
-              forecast,
-              language,
-            })
-            return (
-              <div className="decision-exercise-wrap decision-content-enter" key="exercise">
-                <div className="exercise-activity-pills" role="group" aria-label={language === 'hi' ? 'व्यायाम गतिविधि चुनें' : 'Select exercise activity'}>
-                  {EXERCISE_ACTIVITIES.map((act) => (
-                    <button
-                      key={act.id}
-                      type="button"
-                      className={exerciseActivity === act.id ? 'selected' : ''}
-                      onClick={() => setExerciseActivity(act.id)}
-                    >
-                      {language === 'hi' ? act.labelHi : act.labelEn}
-                    </button>
-                  ))}
-                </div>
-                <div className="decision-grid">
-                  <div className={!ex.preferIndoor ? 'recommended' : ''}>
-                    <div className="decision-head">
-                      <strong>{language === 'hi' ? 'बाहर व्यायाम' : 'Outdoor exercise'}</strong>
-                      {!ex.preferIndoor && (
-                        <span className="recommended-badge">{language === 'hi' ? 'अनुकूल' : 'Favourable'}</span>
-                      )}
-                    </div>
-                    <p>{ex.outdoorAdvice}</p>
-                    <small>{ex.cleanerWindow.label}</small>
-                  </div>
-                  <div className={ex.preferIndoor ? 'recommended' : ''}>
-                    <div className="decision-head">
-                      <strong>{language === 'hi' ? 'घर के अंदर व्यायाम' : 'Indoor exercise'}</strong>
-                      {ex.preferIndoor && (
-                        <span className="recommended-badge">{language === 'hi' ? 'बेहतर विकल्प' : 'Prefer indoors'}</span>
-                      )}
-                    </div>
-                    <p>{ex.indoorAdvice}</p>
-                    <small>{ex.activityLabel} · AQI {air.aqi ?? '--'}</small>
-                  </div>
-                </div>
-                <div className="exercise-guidance-notes">
-                  <p>{ex.intensityTip}</p>
-                  <p>{ex.indoorAirNote}</p>
-                  <small>{ex.sourceNote}</small>
-                </div>
-              </div>
-            )
-          })()}
-        </article>
+        <SmartChoiceCard
+          language={language}
+          tourHighlight={tourOpen && tourStep === 5}
+          decisionChoice={decisionChoice}
+          onChangeDecisionChoice={setDecisionChoice}
+          air={air}
+          cpcb={cpcb}
+          forecast={forecast}
+        />
       </section>
 
-      <div className="content educational-content">
-        <section
-          id="air-quality-numbers"
-          className={`card numbers-guide-card ${numbersGuideHighlighted ? 'guide-highlighted' : ''}`}
-          aria-labelledby="numbers-guide-title"
-        >
-          <div className="numbers-guide-head">
-            <BookOpen size={16} />
-            <h2 id="numbers-guide-title">{numbersGuide.title}</h2>
-          </div>
-          <div className="numbers-guide-grid">
-            {numbersGuide.items.map((item) => (
-              <div key={item.term} className="numbers-guide-item">
-                <strong>{item.term}</strong>
-                <p>{item.desc}</p>
-              </div>
-            ))}
-          </div>
-          <p className="numbers-example">{numbersGuide.example}</p>
-        </section>
+      <AirQualityEducationSection
+        language={language}
+        numbersGuide={numbersGuide}
+        numbersGuideHighlighted={numbersGuideHighlighted}
+        aq101Topics={aq101Topics}
+      />
 
-        <section className="card aq101-section" aria-labelledby="aq101-title">
-          <div className="card-heading">
-            <div>
-              <h2 className="card-label" id="aq101-title">
-                {language === 'hi' ? 'वायु गुणवत्ता 101 — अपनी हवा को समझें' : 'Air Quality 101 — Understand your air'}
-              </h2>
-              <p className="location">
-                {language === 'hi'
-                  ? 'वायु प्रदूषण के बारे में नए हैं? जानें कि ये नंबर क्या बताते हैं और रोज़मर्रा के जीवन पर क्या असर पड़ता है।'
-                  : 'New to air pollution? Learn what the numbers mean and how they affect everyday life.'}
-              </p>
-            </div>
-            <BookOpen size={18} />
-          </div>
-          <div className="aq101-list">
-            {aq101Topics.map((topic) => {
-              const isOpen = open101Topic === topic.id
-              return (
-                <article key={topic.id} className={`aq101-item ${isOpen ? 'open' : ''}`}>
-                  <button
-                    type="button"
-                    id={`aq101-trigger-${topic.id}`}
-                    className="aq101-trigger"
-                    aria-expanded={isOpen}
-                    aria-controls={`aq101-panel-${topic.id}`}
-                    onClick={() => setOpen101Topic((curr) => (curr === topic.id ? null : topic.id))}
-                  >
-                    <div>
-                      <strong>{topic.heading}</strong>
-                      <small>{topic.summary}</small>
-                    </div>
-                    <ChevronDown size={16} className={isOpen ? 'rotated' : ''} />
-                  </button>
-                  <div
-                    id={`aq101-panel-${topic.id}`}
-                    className={`aq101-panel ${isOpen ? 'open' : ''}`}
-                    role="region"
-                    aria-labelledby={`aq101-trigger-${topic.id}`}
-                    aria-hidden={!isOpen}
-                  >
-                    <div className="aq101-panel-inner">
-                      <ul className="aq101-points">
-                        {topic.points.map((point, idx) => (
-                          <li key={idx}>{point}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        </section>
-      </div>
+      <WelcomeModal
+        open={welcomeOpen}
+        language={language}
+        onChangeLanguage={changeAppLanguage}
+        onFinish={finishWelcome}
+        onStartDemo={() => {
+          setDemoMode(true)
+          finishWelcome(false)
+        }}
+      />
 
-      {welcomeOpen && (
-        <div className="setup-backdrop welcome-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) finishWelcome(false)
-        }}>
-          <section className="setup-modal welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
-            <div className="setup-heading">
-              <div className="welcome-brand"><span className="brand-mark"><Wind size={19} /></span><strong>AirWise AI</strong></div>
-              <button type="button" onClick={() => finishWelcome(false)} aria-label={language === 'hi' ? 'स्वागत विंडो बंद करें' : 'Close welcome dialog'}>×</button>
-            </div>
-            <h2 id="welcome-title">{language === 'hi' ? 'AirWise का उपयोग कैसे करना है?' : 'Welcome — no account required'}</h2>
-            <p className="setup-intro">
-              {language === 'hi'
-                ? 'तुरंत उपयोग शुरू करें। भाषा और स्थान दोनों वैकल्पिक हैं—आप इन्हें कभी भी बदल सकते हैं।'
-                : 'Start immediately as a guest. Language and location are optional and can be changed anytime.'}
-            </p>
+      <SetupPreferencesModal
+        open={setupOpen}
+        language={language}
+        preferences={preferences}
+        setPreferences={setPreferences}
+        onClose={() => setSetupOpen(false)}
+      />
 
-            <div className="welcome-section">
-              <small>{language === 'hi' ? 'भाषा चुनें' : 'Choose language'}</small>
-              <div className="language-options">
-                <button type="button" className={language === 'en' ? 'selected' : ''} onClick={() => changeAppLanguage('en')}>
-                  <strong>English</strong><span>Default</span>
-                </button>
-                <button type="button" className={language === 'hi' ? 'selected' : ''} onClick={() => changeAppLanguage('hi')}>
-                  <strong>हिंदी</strong><span>हिन्दी में जवाब</span>
-                </button>
-              </div>
-            </div>
+      <HomeAssessmentModal
+        open={homeAssessmentOpen}
+        language={language}
+        homeAssessment={homeAssessment}
+        homeSummary={homeSummary}
+        onChangeField={(key, nextVal) => setHomeAssessment((old) => ({ ...old, [key]: nextVal, completed: true }))}
+        onSave={() => {
+          setHomeAssessment((old) => ({ ...old, completed: true }))
+          setHomeAssessmentOpen(false)
+        }}
+        onViewAffordable={() => {
+          setHomeAssessment((old) => ({ ...old, completed: true }))
+          setHomeAssessmentOpen(false)
+          setLowBudgetOpen(true)
+        }}
+        onClose={() => setHomeAssessmentOpen(false)}
+      />
 
-            <div className="welcome-section">
-              <small>{language === 'hi' ? 'स्थान चुनें' : 'Choose location'}</small>
-              <button type="button" className="welcome-location" onClick={() => finishWelcome(true)}>
-                <MapPin size={16} />
-                <span>
-                  <strong>{language === 'hi' ? 'मेरा वर्तमान स्थान उपयोग करें' : 'Use my location'}</strong>
-                  <small>{language === 'hi' ? 'स्थानीय मॉडल वायु-गुणवत्ता डेटा के लिए' : 'For local modelled air-quality data'}</small>
-                </span>
-              </button>
-              <button type="button" className="welcome-manual" onClick={() => finishWelcome(false)}>
-                {language === 'hi' ? 'छोड़ें · नई दिल्ली से जारी रखें' : 'Skip · Continue with New Delhi'}
-              </button>
-              <button
-                type="button"
-                className="welcome-demo-btn"
-                onClick={() => {
-                  setDemoMode(true)
-                  finishWelcome(false)
-                }}
-              >
-                <FlaskConical size={14} />
-                <span>{language === 'hi' ? 'नमूना परिवार के साथ मूल्यांकन डेमो आज़माएं' : 'Try Evaluator Demo with sample household'}</span>
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
+      <LowBudgetModal
+        open={lowBudgetOpen}
+        language={language}
+        memberLabel={selectedMemberProfile?.name || profile}
+        budget={preferences.budget}
+        airAqi={air.aqi}
+        homeCompleted={homeAssessment.completed}
+        lowBudgetGroups={lowBudgetGroups}
+        lowBudgetDone={lowBudgetDone}
+        lowBudgetSaved={lowBudgetSaved}
+        onToggleDone={(id) => setLowBudgetDone((old) => ({ ...old, [id]: !old[id] }))}
+        onToggleSaved={(id) => setLowBudgetSaved((old) => ({ ...old, [id]: !old[id] }))}
+        onOpenAssessment={() => {
+          setLowBudgetOpen(false)
+          setHomeAssessmentOpen(true)
+        }}
+        onClose={() => setLowBudgetOpen(false)}
+      />
 
-      {setupOpen && (
-        <div className="setup-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setSetupOpen(false)
-        }}>
-          <section className="setup-modal" role="dialog" aria-modal="true" aria-labelledby="setup-title">
-            <div className="setup-heading">
-              <div>
-                <p className="eyebrow">{language === 'hi' ? 'AIRWISE को व्यक्तिगत बनाएं' : 'PERSONALIZE AIRWISE'}</p>
-                <h2 id="setup-title">{language === 'hi' ? 'अपनी दैनिक साफ-हवा योजना बनाएं' : 'Build your daily clean-air plan'}</h2>
-              </div>
-              <button onClick={() => setSetupOpen(false)} aria-label="Close personalization">×</button>
-            </div>
-            <p className="setup-intro">Four quick choices make the advice practical for your real routine.</p>
-            <div className="setup-grid">
-              {[
-                ['sensitivity', 'Health sensitivity', ['None', 'Asthma', 'Child', 'Senior', 'Pregnancy']],
-                ['commute', 'Usual travel', ['Public transport', 'Walking or cycling', 'Private vehicle', 'Work from home']],
-                ['indoor', 'Indoor air setup', ['No purifier', 'Window fan', 'HEPA purifier', 'Air conditioner']],
-                ['cooking', 'Cooking setup', ['Gas', 'Induction', 'Electric', 'Open flame']],
-              ].map(([key, title, options]) => (
-                <label key={key}>
-                  <span>{title}</span>
-                  <CustomSelect
-                    ariaLabel={title}
-                    value={preferences[key]}
-                    options={options}
-                    onChange={(nextVal) => setPreferences((old) => ({ ...old, [key]: nextVal }))}
-                  />
-                </label>
-              ))}
-            </div>
-            <label className="budget-choice">
-              <span>Budget preference</span>
-              <div>
-                {['Low cost', 'Mid range', 'Premium'].map((option) => (
-                  <button
-                    type="button"
-                    key={option}
-                    className={preferences.budget === option ? 'selected' : ''}
-                    onClick={() => setPreferences((old) => ({ ...old, budget: option }))}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            </label>
-            <button className="setup-save" onClick={() => setSetupOpen(false)}>{language === 'hi' ? 'मेरी व्यक्तिगत योजना बनाएं' : 'Create my personalized plan'}</button>
-          </section>
-        </div>
-      )}
+      <HouseholdMemberModal
+        open={memberModalOpen}
+        language={language}
+        editingMemberId={editingMemberId}
+        memberForm={memberForm}
+        setMemberForm={setMemberForm}
+        confirmDeleteId={confirmDeleteId}
+        setConfirmDeleteId={setConfirmDeleteId}
+        onSubmit={saveMemberForm}
+        onToggleHealthOption={toggleMemberHealthOption}
+        onDeleteMember={deleteHouseholdMember}
+        onClose={() => setMemberModalOpen(false)}
+      />
 
-      {homeAssessmentOpen && (
-        <div className="setup-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setHomeAssessmentOpen(false)
-        }}>
-          <section className="setup-modal assessment-modal" role="dialog" aria-modal="true" aria-labelledby="home-assessment-title">
-            <div className="setup-heading">
-              <div>
-                <p className="eyebrow">{language === 'hi' ? 'घर की हवा का आकलन' : 'INDOOR AIR ASSESSMENT'}</p>
-                <h2 id="home-assessment-title">{language === 'hi' ? 'अपने घर की हवा की स्थिति जांचें' : 'Assess your home indoor air'}</h2>
-              </div>
-              <button type="button" onClick={() => setHomeAssessmentOpen(false)} aria-label="Close home assessment">×</button>
-            </div>
-            <p className="setup-intro">
-              {language === 'hi'
-                ? 'आपके घर के कमरों, रसोई और वेंटिलेशन के आधार पर व्यावहारिक सुझाव तैयार किए जाते हैं।'
-                : 'Answer a few quick questions about your rooms, cooking, and ventilation for tailored indoor guidance.'}
-            </p>
-            <div className="setup-grid">
-              {[
-                ['rooms', language === 'hi' ? 'कमरे / आकार' : 'Home size / rooms', [
-                  { value: '1 room / studio', label: language === 'hi' ? '1 कमरा / स्टूडियो' : '1 room / studio' },
-                  { value: '2-3 rooms', label: language === 'hi' ? '2–3 कमरे' : '2-3 rooms' },
-                  { value: '4+ rooms', label: language === 'hi' ? '4+ कमरे' : '4+ rooms' },
-                ]],
-                ['ventilation', language === 'hi' ? 'वेंटिलेशन' : 'Ventilation', [
-                  { value: 'Cross-ventilation', label: language === 'hi' ? 'क्रॉस-वेंटिलेशन' : 'Cross-ventilation' },
-                  { value: 'Single-side windows', label: language === 'hi' ? 'एक तरफ खिड़कियां' : 'Single-side windows' },
-                  { value: 'Limited / sealed', label: language === 'hi' ? 'सीमित / बंद घर' : 'Limited / sealed' },
-                ]],
-                ['cookingFuel', language === 'hi' ? 'खाना पकाने का ईंधन' : 'Cooking fuel', [
-                  { value: 'Gas', label: language === 'hi' ? 'गैस (LPG/PNG)' : 'Gas' },
-                  { value: 'Induction / Electric', label: language === 'hi' ? 'इंडक्शन / इलेक्ट्रिक' : 'Induction / Electric' },
-                  { value: 'Solid fuel / open flame', label: language === 'hi' ? 'लकड़ी / कोयला / खुली आग' : 'Solid fuel / open flame' },
-                ]],
-                ['exhaust', language === 'hi' ? 'रसोई एग्जॉस्ट' : 'Kitchen exhaust', [
-                  { value: 'Outdoor-venting exhaust / chimney', label: language === 'hi' ? 'बाहर हवा फेंकने वाला एग्जॉस्ट / चिमनी' : 'Outdoor-venting exhaust / chimney' },
-                  { value: 'Recirculating hood (no outdoor vent)', label: language === 'hi' ? 'रीसर्कुलेटिंग हुड (बाहर निकास नहीं)' : 'Recirculating hood (no outdoor vent)' },
-                  { value: 'Window / wall fan only', label: language === 'hi' ? 'केवल खिड़की / दीवार का पंखा' : 'Window / wall fan only' },
-                  { value: 'No exhaust', label: language === 'hi' ? 'कोई एग्जॉस्ट नहीं' : 'No exhaust' },
-                ]],
-                ['kitchenLayout', language === 'hi' ? 'रसोई की बनावट (वैकल्पिक)' : 'Kitchen layout (optional)', [
-                  { value: 'Separate kitchen with door', label: language === 'hi' ? 'दरवाज़े/पार्टीशन वाली अलग रसोई' : 'Separate kitchen with door' },
-                  { value: 'Separate kitchen (no door)', label: language === 'hi' ? 'अलग रसोई (बिना दरवाज़े के)' : 'Separate kitchen (no door)' },
-                  { value: 'Shared with living space', label: language === 'hi' ? 'लिविंग स्पेस के साथ खुली रसोई' : 'Shared with living space' },
-                ]],
-                ['purifier', language === 'hi' ? 'एयर प्यूरीफायर' : 'Air purifier', [
-                  { value: 'None', label: language === 'hi' ? 'कोई प्यूरीफायर नहीं' : 'None' },
-                  { value: 'Portable HEPA', label: language === 'hi' ? '1 पोर्टेबल HEPA' : 'Portable HEPA' },
-                  { value: 'Multiple HEPA', label: language === 'hi' ? 'एक से अधिक HEPA' : 'Multiple HEPA' },
-                ]],
-                ['indoorSmoke', language === 'hi' ? 'घर के अंदर धुआँ' : 'Indoor smoke sources', [
-                  { value: 'None', label: language === 'hi' ? 'कोई नहीं' : 'None' },
-                  { value: 'Incense / candles', label: language === 'hi' ? 'धूपबत्ती / मोमबत्ती' : 'Incense / candles' },
-                  { value: 'Smoking indoors', label: language === 'hi' ? 'अंदर धूम्रपान' : 'Smoking indoors' },
-                ]],
-              ].map(([key, title, options]) => (
-                <label key={key}>
-                  <span>{title}</span>
-                  <CustomSelect
-                    ariaLabel={title}
-                    value={homeAssessment[key]}
-                    options={options}
-                    onChange={(nextVal) => setHomeAssessment((old) => ({ ...old, [key]: nextVal, completed: true }))}
-                  />
-                </label>
-              ))}
-            </div>
+      <PollutantExplainerModal
+        explainer={activePollutantExplainer}
+        card={activePollutantCard}
+        language={language}
+        onClose={() => setActivePollutantId(null)}
+      />
 
-            <div className="assessment-summary">
-              <strong>{language === 'hi' ? 'आपके घर का आकलन सारांश' : 'Your household assessment summary'}</strong>
-              <ul>
-                {homeSummary.map((item, idx) => (
-                  <li key={idx}>{item}</li>
-                ))}
-              </ul>
-            </div>
+      <PrivacyDataModal
+        open={privacyOpen}
+        language={language}
+        conversationCount={conversations.length}
+        confirmResetTarget={confirmResetTarget}
+        setConfirmResetTarget={setConfirmResetTarget}
+        onResetLocalData={handleResetLocalData}
+        onClose={() => setPrivacyOpen(false)}
+      />
 
-            <div className="modal-actions-row">
-              <button
-                type="button"
-                className="setup-save"
-                onClick={() => {
-                  setHomeAssessment((old) => ({ ...old, completed: true }))
-                  setHomeAssessmentOpen(false)
-                }}
-              >
-                {language === 'hi' ? 'आकलन सहेजें' : 'Save assessment'}
-              </button>
-              <button
-                type="button"
-                className="secondary-modal-btn"
-                onClick={() => {
-                  setHomeAssessment((old) => ({ ...old, completed: true }))
-                  setHomeAssessmentOpen(false)
-                  setLowBudgetOpen(true)
-                }}
-              >
-                {language === 'hi' ? 'किफायती सुझाव देखें' : 'View affordable options'}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {lowBudgetOpen && (
-        <div className="setup-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setLowBudgetOpen(false)
-        }}>
-          <section className="setup-modal low-budget-modal" role="dialog" aria-modal="true" aria-labelledby="low-budget-title">
-            <div className="setup-heading">
-              <div>
-                <p className="eyebrow">{language === 'hi' ? 'व्यावहारिक और किफायती उपाय' : 'PRACTICAL INDOOR IMPROVEMENTS'}</p>
-                <h2 id="low-budget-title">{language === 'hi' ? 'घर की हवा सुधारने के किफायती तरीके' : 'Affordable ways to improve your indoor air'}</h2>
-              </div>
-              <button type="button" onClick={() => setLowBudgetOpen(false)} aria-label="Close affordable indoor air options">×</button>
-            </div>
-            <p className="setup-intro">
-              {language === 'hi'
-                ? `प्रोफ़ाइल: ${selectedMemberProfile?.name || profile} · बजट: ${preferences.budget} · बाहरी AQI: ${air.aqi ?? '--'}`
-                : `Tailored for ${selectedMemberProfile?.name || profile} · Budget: ${preferences.budget} · Outdoor US AQI: ${air.aqi ?? '--'}`}
-            </p>
-
-            {!homeAssessment.completed && (
-              <div className="assessment-prompt-banner">
-                <span>
-                  {language === 'hi'
-                    ? 'और सटीक सुझावों के लिए अपना त्वरित घर आकलन पूरा करें।'
-                    : 'Complete a quick home assessment for suggestions tailored to your kitchen and rooms.'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLowBudgetOpen(false)
-                    setHomeAssessmentOpen(true)
-                  }}
-                >
-                  {language === 'hi' ? 'आकलन करें' : 'Assess home'}
-                </button>
-              </div>
-            )}
-
-            <div className="low-budget-toolbar">
-              <button
-                type="button"
-                className={!showSavedOnly ? 'selected' : ''}
-                onClick={() => setShowSavedOnly(false)}
-              >
-                {language === 'hi' ? 'सभी सुझाव' : 'All recommendations'}
-              </button>
-              <button
-                type="button"
-                className={showSavedOnly ? 'selected' : ''}
-                onClick={() => setShowSavedOnly(true)}
-              >
-                {language === 'hi'
-                  ? `सहेजे गए (${Object.values(lowBudgetSaved).filter(Boolean).length})`
-                  : `Saved (${Object.values(lowBudgetSaved).filter(Boolean).length})`}
-              </button>
-            </div>
-
-            {[
-              { key: 'free', heading: language === 'hi' ? 'A. आज से शुरू करें — निःशुल्क' : 'A. Start today — Free', items: lowBudgetGroups.free },
-              { key: 'lowCost', heading: language === 'hi' ? 'B. कम खर्च वाले सुधार' : 'B. Low-cost improvements', items: lowBudgetGroups.lowCost },
-              { key: 'longerTerm', heading: language === 'hi' ? 'C. दीर्घकालिक सुधार' : 'C. Longer-term improvements', items: lowBudgetGroups.longerTerm },
-            ].map((group) => {
-              const visibleItems = showSavedOnly ? group.items.filter((item) => lowBudgetSaved[item.id]) : group.items
-              if (visibleItems.length === 0) return null
-              return (
-                <div key={group.key} className="low-budget-section">
-                  <h3>{group.heading}</h3>
-                  <div className="low-budget-list">
-                    {visibleItems.map((item) => {
-                      const isDone = Boolean(lowBudgetDone[item.id])
-                      const isSaved = Boolean(lowBudgetSaved[item.id])
-                      const priorityLabel = language === 'hi'
-                        ? ({ high: 'उच्च प्राथमिकता', medium: 'मध्यम', optional: 'वैकल्पिक' }[item.priority])
-                        : ({ high: 'High priority', medium: 'Medium', optional: 'Optional' }[item.priority])
-                      return (
-                        <article key={item.id} className={`low-budget-item ${isDone ? 'done' : ''}`}>
-                          <div className="low-budget-item-top">
-                            <strong>{item.title}</strong>
-                            <div className="low-budget-badges">
-                              <span className="cost-badge">{item.cost}</span>
-                              <span className={`priority-badge ${item.priority}`}>{priorityLabel}</span>
-                            </div>
-                          </div>
-                          <p><b>{language === 'hi' ? 'क्या करें:' : 'What to do:'}</b> {item.what}</p>
-                          <p><b>{language === 'hi' ? 'क्यों मददगार है:' : 'Why it helps:'}</b> {item.why}</p>
-                          <small className="precaution-note"><b>{language === 'hi' ? 'सावधानी:' : 'Safety:'}</b> {item.precaution}</small>
-                          <div className="low-budget-actions">
-                            <button
-                              type="button"
-                              className={isDone ? 'active-done' : ''}
-                              onClick={() => setLowBudgetDone((old) => ({ ...old, [item.id]: !old[item.id] }))}
-                            >
-                              <Check size={13} />
-                              <span>{isDone ? (language === 'hi' ? 'पूर्ण' : 'Completed') : (language === 'hi' ? 'पूर्ण चिह्नित करें' : 'Mark complete')}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={isSaved ? 'active-saved' : ''}
-                              onClick={() => setLowBudgetSaved((old) => ({ ...old, [item.id]: !old[item.id] }))}
-                            >
-                              <Bookmark size={13} />
-                              <span>{isSaved ? (language === 'hi' ? 'सहेजा गया' : 'Saved') : (language === 'hi' ? 'सहेजें' : 'Save')}</span>
-                            </button>
-                          </div>
-                        </article>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })}
-
-            {showSavedOnly && Object.values(lowBudgetSaved).filter(Boolean).length === 0 && (
-              <p className="empty-saved-note">
-                {language === 'hi'
-                  ? 'अभी कोई सुझाव सहेजा नहीं गया है। बाद में देखने के लिए किसी भी कार्ड पर "सहेजें" दबाएं।'
-                  : 'No recommendations saved yet. Click "Save" on any item to revisit it here.'}
-              </p>
-            )}
-          </section>
-        </div>
-      )}
-
-      {memberModalOpen && (
-        <div className="setup-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setMemberModalOpen(false)
-        }}>
-          <section className="setup-modal" role="dialog" aria-modal="true" aria-labelledby="member-modal-title">
-            <div className="setup-heading">
-              <div>
-                <p className="eyebrow">{language === 'hi' ? 'परिवार प्रबंधन' : 'HOUSEHOLD MANAGEMENT'}</p>
-                <h2 id="member-modal-title">
-                  {editingMemberId
-                    ? (language === 'hi' ? 'सदस्य प्रोफ़ाइल संपादित करें' : 'Edit household member')
-                    : (language === 'hi' ? 'नया परिवार सदस्य जोड़ें' : 'Add household member')}
-                </h2>
-              </div>
-              <button type="button" onClick={() => setMemberModalOpen(false)} aria-label={language === 'hi' ? 'सदस्य संवाद बंद करें' : 'Close member dialog'}>×</button>
-            </div>
-            <p className="setup-intro">
-              {editingMemberId
-                ? (language === 'hi'
-                    ? 'इस परिवार सदस्य की दिनचर्या, यात्रा और उपकरण प्राथमिकताएं अपडेट करें (केवल इस ब्राउज़र में सहेजी जाती हैं)।'
-                    : 'Update this household member’s routine, travel, and indoor setup for tailored daily actions (saved locally in this browser).')
-                : (language === 'hi'
-                    ? 'किसी व्यक्ति के लिए अलग कार्य योजना कार्ड बनाने हेतु विवरण जोड़ें (डिफ़ॉल्ट सेटअप से अलग, केवल इस ब्राउज़र में सहेजा जाता है)।'
-                    : 'Create an individual family member card for tailored daily actions (separate from global Personalize setup defaults).')}
-            </p>
-            <form onSubmit={saveMemberForm}>
-              <div className="setup-grid">
-                <label>
-                  <span>{language === 'hi' ? 'नाम' : 'Name'}</span>
-                  <input
-                    className="modal-text-input"
-                    required
-                    value={memberForm.name}
-                    onChange={(event) => setMemberForm((old) => ({ ...old, name: event.target.value }))}
-                    placeholder={language === 'hi' ? 'उदा. दादाजी / रोहन' : 'e.g. Grandfather / Rohan'}
-                  />
-                </label>
-                <label>
-                  <span>{language === 'hi' ? 'संबंध' : 'Relationship'}</span>
-                  <CustomSelect
-                    ariaLabel={language === 'hi' ? 'संबंध' : 'Relationship'}
-                    value={memberForm.relationship}
-                    options={[
-                      { value: 'Self', label: language === 'hi' ? 'स्वयं' : 'Self' },
-                      { value: 'Parent', label: language === 'hi' ? 'माता-पिता' : 'Parent' },
-                      { value: 'Child', label: language === 'hi' ? 'बच्चा' : 'Child' },
-                      { value: 'Senior', label: language === 'hi' ? 'वरिष्ठ' : 'Senior' },
-                      { value: 'Spouse', label: language === 'hi' ? 'जीवनसाथी' : 'Spouse' },
-                      { value: 'Family', label: language === 'hi' ? 'परिवार' : 'Family' },
-                    ]}
-                    onChange={(nextVal) => setMemberForm((old) => ({ ...old, relationship: nextVal }))}
-                  />
-                </label>
-                <label>
-                  <span>{language === 'hi' ? 'मुख्य भूमिका' : 'Primary profile'}</span>
-                  <CustomSelect
-                    ariaLabel={language === 'hi' ? 'मुख्य भूमिका' : 'Primary profile'}
-                    value={memberForm.role}
-                    options={[
-                      { value: 'Office', label: language === 'hi' ? 'ऑफिस / कामकाजी' : 'Office / Commuter' },
-                      { value: 'Mother', label: language === 'hi' ? 'घर / रसोई देखभाल' : 'Home / Cooking' },
-                      { value: 'Student', label: language === 'hi' ? 'बच्चा / छात्र' : 'Child / Student' },
-                      { value: 'Senior', label: language === 'hi' ? 'वरिष्ठ नागरिक' : 'Senior / Elderly' },
-                    ]}
-                    onChange={(nextVal) => setMemberForm((old) => ({ ...old, role: nextVal }))}
-                  />
-                </label>
-                <label>
-                  <span>{language === 'hi' ? 'दैनिक दिनचर्या' : 'Daily routine'}</span>
-                  <input
-                    className="modal-text-input"
-                    value={memberForm.routine}
-                    onChange={(event) => setMemberForm((old) => ({ ...old, routine: event.target.value }))}
-                    placeholder={language === 'hi' ? 'उदा. स्कूल · बाहरी खेल' : 'e.g. School · Outdoor sports'}
-                  />
-                </label>
-                <label>
-                  <span>{language === 'hi' ? 'यात्रा प्राथमिकता' : 'Travel preference'}</span>
-                  <CustomSelect
-                    ariaLabel={language === 'hi' ? 'यात्रा प्राथमिकता' : 'Travel preference'}
-                    value={memberForm.travelPreference}
-                    options={[
-                      { value: 'Public transport', label: language === 'hi' ? 'सार्वजनिक वाहन (मेट्रो/बस)' : 'Public transport' },
-                      { value: 'Private vehicle', label: language === 'hi' ? 'निजी वाहन' : 'Private vehicle' },
-                      { value: 'School bus / car', label: language === 'hi' ? 'स्कूल बस / कार' : 'School bus / car' },
-                      { value: 'Walking or cycling', label: language === 'hi' ? 'पैदल या साइकिल' : 'Walking or cycling' },
-                      { value: 'Short errands', label: language === 'hi' ? 'आसपास के छोटे काम' : 'Short errands' },
-                      { value: 'Essential trips only', label: language === 'hi' ? 'केवल जरूरी यात्रा' : 'Essential trips only' },
-                      { value: 'Work from home', label: language === 'hi' ? 'घर से काम' : 'Work from home' },
-                    ]}
-                    onChange={(nextVal) => setMemberForm((old) => ({ ...old, travelPreference: nextVal }))}
-                  />
-                </label>
-                <label>
-                  <span>{language === 'hi' ? 'बाहरी गतिविधि' : 'Outdoor activity'}</span>
-                  <CustomSelect
-                    ariaLabel={language === 'hi' ? 'बाहरी गतिविधि' : 'Outdoor activity'}
-                    value={memberForm.outdoorActivity}
-                    options={[
-                      { value: 'Low', label: language === 'hi' ? 'कम' : 'Low' },
-                      { value: 'Light', label: language === 'hi' ? 'हल्की' : 'Light' },
-                      { value: 'Moderate', label: language === 'hi' ? 'मध्यम' : 'Moderate' },
-                      { value: 'High', label: language === 'hi' ? 'अधिक' : 'High' },
-                    ]}
-                    onChange={(nextVal) => setMemberForm((old) => ({ ...old, outdoorActivity: nextVal }))}
-                  />
-                </label>
-                <label>
-                  <span>{language === 'hi' ? 'घर का एयर उपकरण' : 'Indoor air equipment'}</span>
-                  <CustomSelect
-                    ariaLabel={language === 'hi' ? 'घर का एयर उपकरण' : 'Indoor air equipment'}
-                    value={memberForm.indoorEquipment}
-                    options={[
-                      { value: 'No purifier', label: language === 'hi' ? 'कोई प्यूरीफायर नहीं' : 'No purifier' },
-                      { value: 'Window fan', label: language === 'hi' ? 'विंडो पंखा' : 'Window fan' },
-                      { value: 'HEPA purifier', label: language === 'hi' ? 'HEPA प्यूरीफायर' : 'HEPA purifier' },
-                      { value: 'Air conditioner', label: language === 'hi' ? 'एयर कंडीशनर' : 'Air conditioner' },
-                    ]}
-                    onChange={(nextVal) => setMemberForm((old) => ({ ...old, indoorEquipment: nextVal }))}
-                  />
-                </label>
-              </div>
-              <div className="health-sensitivity-section">
-                <div className="health-section-head">
-                  <strong>{language === 'hi' ? 'स्वास्थ्य और संवेदनशीलता (वैकल्पिक)' : 'Health & Sensitivity (Optional)'}</strong>
-                  <p>
-                    {language === 'hi'
-                      ? 'क्या इस परिवार के सदस्य को कोई ऐसी स्थिति या परिस्थिति है जो उन्हें वायु प्रदूषण के प्रति अधिक संवेदनशील बनाती है?'
-                      : 'Does this household member have a condition or circumstance that may make them more sensitive to air pollution?'}
-                  </p>
-                </div>
-                <div className="health-checkbox-grid">
-                  {HEALTH_SENSITIVITY_OPTIONS.map((opt) => {
-                    const checked = (memberForm.healthSensitivities || []).includes(opt.id)
-                    return (
-                      <label key={opt.id} className={`health-check-pill ${checked ? 'checked' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleMemberHealthOption(opt.id)}
-                        />
-                        <span>{language === 'hi' ? opt.hi : opt.en}</span>
-                      </label>
-                    )
-                  })}
-                </div>
-                {(memberForm.healthSensitivities || []).some((id) => id !== 'none' && id !== 'prefer_not_to_say') && (
-                  <label className="ai-health-optin">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(memberForm.shareHealthWithAi)}
-                      onChange={(event) => setMemberForm((old) => ({ ...old, shareHealthWithAi: event.target.checked }))}
-                    />
-                    <span>
-                      {language === 'hi'
-                        ? 'AI सहायक से पूछते समय ये संवेदनशीलता प्राथमिकताएं शामिल करें (वैकल्पिक — अन्यथा केवल ब्राउज़र में स्थानीय रहती हैं)'
-                        : 'Include these sensitivity preferences when asking the AI Assistant (optional — otherwise kept locally in this browser only)'}
-                    </span>
-                  </label>
-                )}
-                <small className="health-disclaimer">
-                  {language === 'hi'
-                    ? 'यह जानकारी वैकल्पिक है, केवल आपके ब्राउज़र में सहेजी जाती है और कार्ड पर सार्वजनिक रूप से नहीं दिखती। यह सामान्य सलाह है, चिकित्सीय निदान या दवा बदलने की सलाह नहीं।'
-                    : 'Optional and stored locally in this browser only (never shown publicly on dashboard cards). General air-quality guidance only — not medical advice or a substitute for a doctor.'}
-                </small>
-              </div>
-              <div className="modal-actions-row">
-                <button type="submit" className="setup-save">
-                  {editingMemberId
-                    ? (language === 'hi' ? 'बदलाव सहेजें' : 'Save changes')
-                    : (language === 'hi' ? 'सदस्य जोड़ें' : 'Add member')}
-                </button>
-                {editingMemberId && (
-                  confirmDeleteId === editingMemberId ? (
-                    <button
-                      type="button"
-                      className="danger-confirm-btn"
-                      onClick={() => deleteHouseholdMember(editingMemberId)}
-                    >
-                      {language === 'hi' ? 'हटाना पक्का करें' : 'Confirm delete'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="danger-modal-btn"
-                      onClick={() => setConfirmDeleteId(editingMemberId)}
-                    >
-                      <Trash2 size={14} />
-                      <span>{language === 'hi' ? 'सदस्य हटाएं' : 'Delete member'}</span>
-                    </button>
-                  )
-                )}
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
-
-      {activePollutantExplainer && (
-        <div className="setup-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setActivePollutantId(null)
-        }}>
-          <section className="setup-modal pollutant-modal" role="dialog" aria-modal="true" aria-labelledby="pollutant-modal-title">
-            <div className="setup-heading">
-              <div>
-                <p className="eyebrow">{language === 'hi' ? 'प्रदूषक मार्गदर्शिका' : 'POLLUTANT EXPLAINER'}</p>
-                <h2 id="pollutant-modal-title">{activePollutantExplainer.name}</h2>
-              </div>
-              <button type="button" onClick={() => setActivePollutantId(null)} aria-label={language === 'hi' ? 'बंद करें' : 'Close pollutant explainer'}>×</button>
-            </div>
-            <div className="pollutant-modal-reading">
-              <strong>{activePollutantCard.value ?? '--'} {activePollutantCard.unit}</strong>
-              <span>{language === 'hi' ? 'मॉडल बाहरी रीडिंग · Open-Meteo CAMS' : 'Modelled outdoor reading · Open-Meteo CAMS'}</span>
-            </div>
-            <div className="pollutant-modal-sections">
-              <div>
-                <strong>{language === 'hi' ? '1. यह क्या है?' : '1. What is it?'}</strong>
-                <p>{activePollutantExplainer.whatIsIt}</p>
-              </div>
-              <div>
-                <strong>{language === 'hi' ? '2. मुख्य स्रोत' : '2. Common sources'}</strong>
-                <p>{activePollutantExplainer.sources}</p>
-              </div>
-              <div>
-                <strong>{language === 'hi' ? '3. यह क्यों महत्वपूर्ण है?' : '3. Why should I care?'}</strong>
-                <p>{activePollutantExplainer.whyCare}</p>
-              </div>
-              <div>
-                <strong>{language === 'hi' ? '4. आप क्या कर सकते हैं?' : '4. What can I do?'}</strong>
-                <p>{activePollutantExplainer.whatToDo}</p>
-              </div>
-              <div>
-                <strong>{language === 'hi' ? '5. इस रीडिंग को समझना' : '5. Understanding this reading'}</strong>
-                <p>{activePollutantExplainer.readingGuide}</p>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {privacyOpen && (
-        <div className="setup-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setPrivacyOpen(false)
-        }}>
-          <section className="setup-modal privacy-modal" role="dialog" aria-modal="true" aria-labelledby="privacy-title">
-            <div className="setup-heading">
-              <div>
-                <p className="eyebrow">{language === 'hi' ? 'पारदर्शिता और नियंत्रण' : 'PRIVACY & DATA CONTROLS'}</p>
-                <h2 id="privacy-title">{language === 'hi' ? 'आपका डेटा कैसे उपयोग होता है' : 'How AirWise handles your data'}</h2>
-              </div>
-              <button type="button" onClick={() => setPrivacyOpen(false)} aria-label={language === 'hi' ? 'गोपनीयता विंडो बंद करें' : 'Close privacy dialog'}>×</button>
-            </div>
-
-            <div className="privacy-facts">
-              <ul>
-                <li>
-                  {language === 'hi'
-                    ? 'परिवार प्रोफ़ाइल, प्राथमिकताएं, घर का आकलन और सहेजी गई बातचीत केवल आपके इस ब्राउज़र (localStorage) में रहती हैं—ये डिवाइस के बीच सिंक नहीं होतीं।'
-                    : 'Household profiles, preferences, home assessment, and saved conversations stay locally in this browser (localStorage) and are not synced across devices.'}
-                </li>
-                <li>
-                  {language === 'hi'
-                    ? 'वायु-गुणवत्ता डेटा लाने के लिए चुना गया स्थान/निर्देशांक Open-Meteo को भेजा जाता है।'
-                    : 'Your selected city or coordinates are sent to Open-Meteo to retrieve modelled air-quality readings.'}
-                </li>
-                <li>
-                  {language === 'hi'
-                    ? 'AI सहायक के सवाल, चुने गए सदस्य और वायु संदर्भ को उत्तर के लिए हमारे बैकएंड के माध्यम से OpenRouter को भेजा जाता है। API कुंजी केवल सर्वर पर रहती है।'
-                    : 'AI assistant questions and relevant household/air context are sent via our Express backend to OpenRouter. API keys remain exclusively on the server.'}
-                </li>
-              </ul>
-            </div>
-
-            <div className="data-management-list">
-              <strong>{language === 'hi' ? 'स्थानीय डेटा प्रबंधन' : 'Manage local browser data'}</strong>
-              {[
-                {
-                  key: 'conversations',
-                  title: language === 'hi' ? `सहेजी गई बातचीत साफ़ करें (${conversations.length})` : `Clear saved conversations (${conversations.length})`,
-                  desc: language === 'hi' ? 'सभी सहेजे गए चैट थ्रेड स्थायी रूप से हट जाएंगे।' : 'Permanently deletes all saved AI chat threads in this browser.',
-                },
-                {
-                  key: 'household',
-                  title: language === 'hi' ? 'परिवार प्रोफ़ाइल रीसेट करें' : 'Reset household profiles',
-                  desc: language === 'hi' ? 'कस्टम सदस्य और प्रगति हटकर डिफ़ॉल्ट 4 प्रोफ़ाइल वापस आएंगी।' : 'Removes custom members and progress, restoring the 4 default profiles.',
-                },
-                {
-                  key: 'preferences',
-                  title: language === 'hi' ? 'प्राथमिकताएं और घर आकलन रीसेट करें' : 'Reset preferences & home assessment',
-                  desc: language === 'hi' ? 'स्वास्थ्य/यात्रा सेटिंग्स और घर आकलन डिफ़ॉल्ट पर रीसेट होंगे।' : 'Resets preferences, home assessment answers, and saved/completed indoor tips.',
-                },
-              ].map((item) => (
-                <div key={item.key} className="data-manage-row">
-                  <div>
-                    <strong>{item.title}</strong>
-                    <small>{item.desc}</small>
-                  </div>
-                  {confirmResetTarget === item.key ? (
-                    <div className="confirm-inline-actions">
-                      <button type="button" className="danger-confirm-btn compact" onClick={() => handleResetLocalData(item.key)}>
-                        {language === 'hi' ? 'पुष्टि करें' : 'Confirm'}
-                      </button>
-                      <button type="button" className="secondary-compact-btn" onClick={() => setConfirmResetTarget(null)}>
-                        {language === 'hi' ? 'रद्द करें' : 'Cancel'}
-                      </button>
-                    </div>
-                  ) : (
-                    <button type="button" className="danger-outline-btn" onClick={() => setConfirmResetTarget(item.key)}>
-                      {language === 'hi' ? 'रीसेट / हटाएं' : 'Clear / Reset'}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {allHistoryOpen && (
-        <div className="setup-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setAllHistoryOpen(false)
-        }}>
-          <section className="setup-modal history-modal" role="dialog" aria-modal="true" aria-labelledby="all-history-title">
-            <div className="setup-heading">
-              <div>
-                <p className="eyebrow">{language === 'hi' ? 'ब्राउज़र में सहेजा गया इतिहास' : 'BROWSER-LOCAL CONVERSATIONS'}</p>
-                <h2 id="all-history-title">{language === 'hi' ? 'सभी बातचीत इतिहास' : 'All conversations'}</h2>
-              </div>
-              <button type="button" onClick={() => setAllHistoryOpen(false)} aria-label={language === 'hi' ? 'इतिहास बंद करें' : 'Close conversation history'}>×</button>
-            </div>
-            <p className="setup-intro">
-              {language === 'hi'
-                ? 'बातचीत केवल इस ब्राउज़र में सहेजी जाती है। पुरानी बातचीत खोलने के लिए चुनें।'
-                : 'Saved locally in this browser. Select any conversation to continue it.'}
-            </p>
-            <div className="history-modal-toolbar">
-              <button type="button" className="add-member-btn" onClick={startNewConversation}>
-                <Plus size={13} />
-                <span>{language === 'hi' ? 'नई बातचीत' : 'New conversation'}</span>
-              </button>
-              <span className="history-count-label">
-                {language === 'hi' ? `${conversations.length} सहेजी गईं` : `${conversations.length} saved`}
-              </span>
-            </div>
-            {conversations.length > 0 ? (
-              <div className="history-modal-list">
-                {conversations.map((conv) => {
-                  const isActive = conv.id === activeConversationId
-                  return (
-                    <article key={conv.id} className={`history-modal-item ${isActive ? 'selected' : ''}`}>
-                      <button type="button" className="history-open-btn" onClick={() => openConversation(conv)}>
-                        <MessageSquare size={15} />
-                        <div>
-                          <div className="conv-title-row">
-                            <strong>{conv.title}</strong>
-                            <span className="conv-lang-badge">{(conv.language || 'en').toUpperCase()}</span>
-                          </div>
-                          <small>{formatConversationTime(conv.updatedAt, language)} · {conv.messages.length} {language === 'hi' ? 'संदेश' : 'msgs'}</small>
-                        </div>
-                      </button>
-                      {confirmDeleteConvId === conv.id ? (
-                        <button type="button" className="danger-confirm-btn compact" onClick={() => deleteConversation(conv.id)}>
-                          {language === 'hi' ? 'पक्का हटाएं' : 'Confirm'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="history-delete-btn"
-                          aria-label={language === 'hi' ? `${conv.title} हटाएं` : `Delete ${conv.title}`}
-                          onClick={() => setConfirmDeleteConvId(conv.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </article>
-                  )
-                })}
-              </div>
-            ) : (
-              <div className="history-empty-state">
-                <MessageSquare size={22} />
-                <strong>{language === 'hi' ? 'अभी कोई पिछली बातचीत नहीं है' : 'No previous conversations yet'}</strong>
-                <p>{language === 'hi' ? 'जब आप सहायक से सवाल पूछेंगे, तो बातचीत यहाँ अपने आप सहेजी जाएगी।' : 'Ask the assistant a question and your conversation will appear here.'}</p>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+      <ConversationHistoryModal
+        open={allHistoryOpen}
+        language={language}
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        confirmDeleteConvId={confirmDeleteConvId}
+        setConfirmDeleteConvId={setConfirmDeleteConvId}
+        onStartNew={startNewConversation}
+        onOpenConversation={openConversation}
+        onDeleteConversation={deleteConversation}
+        onClose={() => setAllHistoryOpen(false)}
+      />
 
       {tourOpen && (() => {
         const tourSteps = language === 'hi'

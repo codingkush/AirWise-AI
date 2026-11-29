@@ -9,8 +9,8 @@
 </p>
 
 <p>
-  <a href="https://airwise-ai-r39n.onrender.com">
-    <img src="https://img.shields.io/badge/Live_Demo-Render-2F6F62?style=for-the-badge" alt="Live Demo on Render" />
+  <a href="https://airwise-ai.fly.dev/">
+    <img src="https://img.shields.io/badge/Live_Demo-Fly.io-2F6F62?style=for-the-badge" alt="Live Demo on Fly.io" />
   </a>
   <a href="https://github.com/codingkush/AirWise-AI">
     <img src="https://img.shields.io/badge/GitHub-codingkush%2FAirWise--AI-1F2937?style=for-the-badge&logo=github" alt="GitHub Repository" />
@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <a href="https://airwise-ai-r39n.onrender.com">Live App</a> •
+  <a href="https://airwise-ai.fly.dev/">Live App</a> •
   <a href="#-the-problem">The Problem</a> •
   <a href="#-how-airwise-ai-helps">Key Capabilities</a> •
   <a href="#-architecture--data-flow">Architecture</a> •
@@ -286,7 +286,7 @@ AirWise AI is explicitly designed **not** to overstate what consumer environment
 - **Zero Client-Side Secrets:** `OPENROUTER_API_KEY` and `DATA_GOV_IN_API_KEY` are read only by `server.mjs`.
 - **Local-First Persistence:** Household profiles, preferences, and conversation history remain in browser `localStorage` with confirmation-gated reset controls under **Privacy & data**.
 - **Opt-In AI Context:** Optional health sensitivity details are only sent to `/api/assistant` when explicitly enabled by the user.
-- **Proxy-Safe Rate Limiting:** Express configures `trust proxy: 1` so production deployments (such as Render) rate-limit per real client IP rather than collapsing all users into one shared bucket.
+- **Proxy-Safe Rate Limiting:** Express configures `trust proxy: 1` so production deployments (such as Fly.io) rate-limit per real client IP rather than collapsing all users into one shared bucket.
 
 ---
 
@@ -303,5 +303,5 @@ AirWise AI is explicitly designed **not** to overstate what consumer environment
 - **Author:** **Kush**
 - **Built for:** **PromptWars Virtual Challenge 6**
 - **Repository:** [https://github.com/codingkush/AirWise-AI](https://github.com/codingkush/AirWise-AI)
-- **Live Deployment:** [https://airwise-ai-r39n.onrender.com](https://airwise-ai-r39n.onrender.com)
+- **Live Deployment:** [https://airwise-ai.fly.dev/](https://airwise-ai.fly.dev/)
 - **License:** No `LICENSE` file is currently included in this repository (`package.json` is marked private). All rights reserved by the author unless a license is added later.

@@ -67,7 +67,7 @@ function getOpenRouterConfig() {
 
 export function createApp({ assistantMax = ASSISTANT_MAX_PER_WINDOW, cpcbMax = CPCB_MAX_PER_WINDOW } = {}) {
   const app = express()
-  // Trust 1 reverse-proxy hop (e.g. Render's edge proxy) so req.ip reflects the
+  // Trust 1 reverse-proxy hop (e.g. Fly.io's edge proxy) so req.ip reflects the
   // client IP without trusting arbitrary multi-hop X-Forwarded-For chains.
   app.set('trust proxy', 1)
   app.use(express.json({ limit: '30kb' }))

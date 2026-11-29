@@ -1,3 +1,5 @@
+import { safeStorageGetJson, safeStorageSetJson } from './storage.js'
+
 const STORAGE_KEY = 'airwise-conversations'
 
 export function getGreetingMessage(language) {
@@ -27,35 +29,27 @@ export function inferLanguageFromMessages(messages, fallback = 'en') {
 }
 
 export function loadConversations() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY))
-    if (!Array.isArray(raw)) return []
-    const valid = raw
-      .filter((c) => c && typeof c.id === 'string' && Array.isArray(c.messages))
-      .map((c) => {
-        const cleanMsgs = c.messages.filter((m) => m && !m.thinking && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
-        return {
-          id: c.id,
-          title: typeof c.title === 'string' && c.title.trim() ? c.title.trim() : 'Conversation',
-          language: c.language === 'hi' || c.language === 'en' ? c.language : inferLanguageFromMessages(cleanMsgs),
-          createdAt: c.createdAt || new Date().toISOString(),
-          updatedAt: c.updatedAt || c.createdAt || new Date().toISOString(),
-          messages: cleanMsgs,
-        }
-      })
-      .filter((c) => c.messages.some((m) => m.role === 'user'))
-    return sortConversationsNewest(valid)
-  } catch {
-    return []
-  }
+  const raw = safeStorageGetJson(STORAGE_KEY, null)
+  if (!Array.isArray(raw)) return []
+  const valid = raw
+    .filter((c) => c && typeof c.id === 'string' && Array.isArray(c.messages))
+    .map((c) => {
+      const cleanMsgs = c.messages.filter((m) => m && !m.thinking && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
+      return {
+        id: c.id,
+        title: typeof c.title === 'string' && c.title.trim() ? c.title.trim() : 'Conversation',
+        language: c.language === 'hi' || c.language === 'en' ? c.language : inferLanguageFromMessages(cleanMsgs),
+        createdAt: c.createdAt || new Date().toISOString(),
+        updatedAt: c.updatedAt || c.createdAt || new Date().toISOString(),
+        messages: cleanMsgs,
+      }
+    })
+    .filter((c) => c.messages.some((m) => m.role === 'user'))
+  return sortConversationsNewest(valid)
 }
 
 export function saveConversations(list) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-  } catch {
-    // Ignore storage quota errors
-  }
+  safeStorageSetJson(STORAGE_KEY, list)
 }
 
 export function formatConversationTime(isoString, language) {
