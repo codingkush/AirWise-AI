@@ -6,16 +6,11 @@ import {
   CloudSun,
   Leaf,
   MapPin,
-  MessageCircle,
-  Minus,
   MoreHorizontal,
   RefreshCw,
-  Send,
   ShieldCheck,
-  Sparkles,
   House,
   Wind,
-  X,
   Info,
   BookOpen,
   Flame,
@@ -23,24 +18,24 @@ import {
   Sun,
   Moon,
   Monitor,
-  History,
   Shield,
   FlaskConical,
   PlayCircle,
-  Plus,
-  MessageSquare,
 } from 'lucide-react'
 import './App.css'
 import AtmosphericParticles from './components/AtmosphericParticles.jsx'
 import ActionPlanCard from './components/ActionPlanCard.jsx'
 import SmartChoiceCard from './components/SmartChoiceCard.jsx'
 import AirQualityEducationSection from './components/AirQualityEducationSection.jsx'
+import AssistantDrawer from './components/AssistantDrawer.jsx'
+import GuidedTourOverlay from './components/GuidedTourOverlay.jsx'
 import { HomeAssessmentModal, HouseholdMemberModal, LowBudgetModal } from './components/HouseholdModals.jsx'
 import { ConversationHistoryModal, PollutantExplainerModal, PrivacyDataModal, SetupPreferencesModal, WelcomeModal } from './components/InfoModals.jsx'
 import { buildAirwiseNotifications, markAllNotificationsAsRead, markNotificationAsRead } from './data/notifications'
 import { computeTourCardPosition, detectPairCardLayout } from './data/tourPositioning'
 import { getLocalDateKey, getMemberCompletion, normalizeProgressStore } from './data/dailyProgress'
 import { requestAssistantReply } from './data/assistantClient.js'
+import { fetchBackendHealth, fetchCpcbReading, fetchOpenMeteoAir, geocodeCity } from './data/airApi.js'
 import { safeStorageGet, safeStorageGetJson, safeStorageRemove, safeStorageSet, safeStorageSetJson } from './data/storage.js'
 import {
   getGreetingMessage,
@@ -48,7 +43,6 @@ import {
   sortConversationsNewest,
   loadConversations,
   saveConversations,
-  formatConversationTime,
 } from './data/chatHistory.js'
 import {
   DEFAULT_HOME_ASSESSMENT,
@@ -77,7 +71,7 @@ import {
   aqiStatus,
   getPollutantSeverity,
   getCpcbUnavailableMessage,
-  formatAssistantText,
+  formatLocationNotice,
 } from './data/appHelpers.js'
 
 function getTimeGreeting(language) {
@@ -134,7 +128,7 @@ function App() {
   const [isThinking, setIsThinking] = useState(false)
   const [chatProgress, setChatProgress] = useState('')
   const [lastUpdated, setLastUpdated] = useState(null)
-  const [locationMessage, setLocationMessage] = useState('')
+  const [locationNotice, setLocationNotice] = useState(null)
   const [selectedAction, setSelectedAction] = useState(0)
   const [expandedActionIndex, setExpandedActionIndex] = useState(0)
   const [numbersGuideHighlighted, setNumbersGuideHighlighted] = useState(false)
@@ -540,6 +534,9 @@ function App() {
 
   useEffect(() => {
     safeStorageSet('airwise-language', language)
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language === 'hi' ? 'hi' : 'en'
+    }
   }, [language])
 
   function changeAppLanguage(nextLang) {
@@ -615,6 +612,8 @@ function App() {
   const cpcbRef = useRef(cpcb)
   const fetchSeqRef = useRef(0)
   const cpcbSeqRef = useRef(0)
+  const chatEpochRef = useRef(0)
+  const assistantAbortRef = useRef(null)
 
   useEffect(() => {
     airRef.current = air
@@ -636,51 +635,15 @@ function App() {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 10000)
       try {
-        const params = new URLSearchParams({
-          lat: String(targetLocation.latitude),
-          lon: String(targetLocation.longitude),
-          city: String(targetLocation.city || ''),
-          country: String(targetLocation.country || ''),
+        const result = await fetchCpcbReading({
+          latitude: targetLocation.latitude,
+          longitude: targetLocation.longitude,
+          city: targetLocation.city,
+          country: targetLocation.country,
+          signal: controller.signal,
         })
-        const res = await fetch(`/api/cpcb?${params}`, { signal: controller.signal })
-        const rawText = await res.text()
-        let parsed = null
-        try {
-          parsed = rawText ? JSON.parse(rawText) : null
-        } catch {
-          parsed = null
-        }
-
         if (cpcbSeqRef.current !== entry.seq) return
-
-        if (!res.ok) {
-          const isProxyDown = (res.status === 502 || res.status === 503 || res.status === 504) && !parsed?.errorCode
-          setCpcb({
-            available: false,
-            errorCode: isProxyDown ? 'BACKEND_UNREACHABLE' : (parsed?.errorCode || 'UPSTREAM_ERROR'),
-            reason: parsed?.reason || `CPCB proxy returned HTTP ${res.status}`,
-          })
-          return
-        }
-
-        if (!parsed || typeof parsed.available !== 'boolean') {
-          setCpcb({
-            available: false,
-            errorCode: 'INVALID_RESPONSE',
-            reason: 'Invalid CPCB response payload.',
-          })
-          return
-        }
-
-        setCpcb(parsed)
-      } catch (error) {
-        if (cpcbSeqRef.current !== entry.seq) return
-        const isTimeout = error?.name === 'AbortError'
-        setCpcb({
-          available: false,
-          errorCode: isTimeout ? 'TIMEOUT' : 'BACKEND_UNREACHABLE',
-          reason: isTimeout ? 'CPCB request timed out.' : 'Local CPCB backend service unreachable.',
-        })
+        setCpcb(result)
       } finally {
         clearTimeout(timeout)
         cpcbInFlightRef.current.delete(reqKey)
@@ -705,55 +668,9 @@ function App() {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 12000)
     try {
-      const params = new URLSearchParams({
-        latitude: String(targetLocation.latitude),
-        longitude: String(targetLocation.longitude),
-        current: 'us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,carbon_monoxide,sulphur_dioxide',
-        hourly: 'us_aqi',
-        forecast_hours: '12',
-        timezone: 'auto',
-      })
-      const response = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${params}`, {
+      const { nextAir, nextForecast, nextAqi } = await fetchOpenMeteoAir(targetLocation, {
         signal: controller.signal,
       })
-      if (!response.ok) {
-        throw new Error(`Air-quality API returned HTTP ${response.status}`)
-      }
-      const data = await response.json()
-      if (!data?.current || typeof data.current !== 'object') {
-        throw new Error('Air-quality payload is missing current readings')
-      }
-
-      const toRounded = (val) => (Number.isFinite(val) ? Math.round(val) : null)
-      const nextAqi = toRounded(data.current.us_aqi)
-      const nextAir = {
-        city: targetLocation.city,
-        country: targetLocation.country,
-        latitude: targetLocation.latitude,
-        longitude: targetLocation.longitude,
-        aqi: nextAqi,
-        pm25: toRounded(data.current.pm2_5),
-        pm10: toRounded(data.current.pm10),
-        o3: toRounded(data.current.ozone),
-        no2: toRounded(data.current.nitrogen_dioxide),
-        co: Number.isFinite(data.current.carbon_monoxide)
-          ? Number((data.current.carbon_monoxide / 1000).toFixed(1))
-          : null,
-        so2: toRounded(data.current.sulphur_dioxide),
-        timestamp: data.current.time || null,
-        units: data.current_units || {},
-      }
-
-      const hourlyTimes = Array.isArray(data.hourly?.time) ? data.hourly.time : []
-      const hourlyAqi = Array.isArray(data.hourly?.us_aqi) ? data.hourly.us_aqi : []
-      const currentHourPrefix = data.current?.time ? String(data.current.time).slice(0, 13) : null
-      const pairedForecast = hourlyAqi
-        .map((val, idx) => (Number.isFinite(val) ? { time: hourlyTimes[idx] || null, aqi: Math.round(val) } : null))
-        .filter(Boolean)
-      const futureForecast = currentHourPrefix
-        ? pairedForecast.filter((pt) => !pt.time || String(pt.time).slice(0, 13) >= currentHourPrefix)
-        : pairedForecast
-      const nextForecast = (futureForecast.length ? futureForecast : pairedForecast).slice(0, 7)
 
       if (fetchSeqRef.current !== mySeq) return false
       setAir(nextAir)
@@ -761,18 +678,18 @@ function App() {
       saveLocation(targetLocation)
       setLastUpdated(new Date())
       setDataStatus(nextAqi !== null ? 'live' : 'unavailable')
-      setLocationMessage(nextAqi !== null ? '' : 'Provider returned no current US AQI reading for this location.')
+      setLocationNotice(nextAqi !== null ? null : { code: 'NO_CURRENT_AQI' })
       return true
     } catch {
       if (fetchSeqRef.current !== mySeq) return false
       if (keepExistingOnError && airRef.current?.aqi !== null) {
         setDataStatus('stale')
-        setLocationMessage('Live refresh failed. Showing the last valid reading (may be stale).')
+        setLocationNotice({ code: 'STALE_REFRESH' })
       } else {
         setAir(createEmptyAir(targetLocation))
         setForecast([])
         setDataStatus('unavailable')
-        setLocationMessage(`Could not load air-quality data for ${targetLocation.city}.`)
+        setLocationNotice({ code: 'LOAD_FAILED', city: targetLocation.city })
       }
       return false
     } finally {
@@ -826,14 +743,7 @@ function App() {
         const controller = new AbortController()
         const timeout = setTimeout(() => controller.abort(), 4500)
         try {
-          const response = await fetch('/api/health', { signal: controller.signal })
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
-          }
-          const data = await response.json()
-          if (data?.status !== 'ok') {
-            throw new Error('Backend not ready')
-          }
+          await fetchBackendHealth({ signal: controller.signal })
           setBackendStatus('ready')
           const currCpcb = cpcbRef.current
           const currAir = airRef.current
@@ -927,12 +837,20 @@ function App() {
 
   function handleResetLocalData(target) {
     if (target === 'conversations') {
+      chatEpochRef.current += 1
+      assistantAbortRef.current?.abort()
+      setIsThinking(false)
+      setChatProgress('')
       setConversations([])
       setActiveConversationId(null)
       setMessages([getGreetingMessage(language)])
       safeStorageRemove('airwise-conversations')
       safeStorageRemove('airwise-active-conversation')
     } else if (target === 'household') {
+      chatEpochRef.current += 1
+      assistantAbortRef.current?.abort()
+      setIsThinking(false)
+      setChatProgress('')
       setHouseholdProfiles(DEFAULT_HOUSEHOLD_MEMBERS)
       setSelectedMemberId('you')
       setMemberProgress(normalizeProgressStore(null, getLocalDateKey()))
@@ -1053,13 +971,13 @@ function App() {
   }
 
   function deleteHouseholdMember(id) {
-    setHouseholdProfiles((old) => {
-      const next = old.filter((m) => m.id !== id)
-      if (selectedMemberId === id) {
-        setSelectedMemberId(next[0]?.id || '')
-      }
-      return next
-    })
+    if (householdProfiles.length <= 1) return
+    const next = householdProfiles.filter((m) => m.id !== id)
+    setHouseholdProfiles(next)
+    if (selectedMemberId === id && next[0]) {
+      setSelectedMemberId(next[0].id)
+      setProfile(next[0].role)
+    }
     setConfirmDeleteId(null)
     setMemberModalOpen(false)
   }
@@ -1167,15 +1085,11 @@ function App() {
 
   function detectLocation() {
     if (!navigator.geolocation) {
-      setLocationMessage(language === 'hi'
-        ? 'इस ब्राउज़र में लोकेशन सेवा उपलब्ध नहीं है।'
-        : 'Geolocation is not supported in this browser.')
+      setLocationNotice({ code: 'GEOLOCATION_UNSUPPORTED' })
       return
     }
     setLoading(true)
-    setLocationMessage(language === 'hi'
-      ? 'आपका स्थान पता लगाया जा रहा है... (आप ऊपर शहर भी खोज सकते हैं)'
-      : 'Detecting your location... (you can also search a city above)')
+    setLocationNotice({ code: 'DETECTING_LOCATION' })
     navigator.geolocation.getCurrentPosition(
       async ({ coords }) => {
         await fetchAirQualityForLocation(
@@ -1191,13 +1105,9 @@ function App() {
       (error) => {
         setLoading(false)
         if (error?.code === 1) {
-          setLocationMessage(language === 'hi'
-            ? 'लोकेशन अनुमति अस्वीकार की गई। कृपया शहर खोजें।'
-            : 'Location permission denied. Search for a city above instead.')
+          setLocationNotice({ code: 'PERMISSION_DENIED' })
         } else {
-          setLocationMessage(language === 'hi'
-            ? 'आपका स्थान प्राप्त नहीं हो सका। कृपया शहर खोजें।'
-            : 'Could not determine your location. Try searching for a city above.')
+          setLocationNotice({ code: 'LOCATION_UNAVAILABLE' })
         }
       },
       { enableHighAccuracy: false, maximumAge: 300000, timeout: 8000 },
@@ -1210,37 +1120,19 @@ function App() {
     if (!query) return
 
     setLoading(true)
-    setLocationMessage('')
+    setLocationNotice(null)
     try {
-      const locationResponse = await fetch(
-        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`,
-      )
-      if (!locationResponse.ok) throw new Error('Geocoding service unavailable')
-      const locationData = await locationResponse.json()
-      const location = locationData.results?.[0]
-      if (!location) {
+      const targetLocation = await geocodeCity(query)
+      if (!targetLocation) {
         setCityQuery('')
-        setLocationMessage(language === 'hi'
-          ? `"${query}" के लिए कोई स्थान नहीं मिला।`
-          : `No location found for "${query}".`)
+        setLocationNotice({ code: 'SEARCH_NOT_FOUND', query })
         setLoading(false)
         return
-      }
-
-      const targetLocation = {
-        city: location.name,
-        country: location.admin1 && location.country && location.admin1 !== location.country
-          ? `${location.admin1}, ${location.country}`
-          : location.country || location.admin1 || 'Live location',
-        latitude: location.latitude,
-        longitude: location.longitude,
       }
       await fetchAirQualityForLocation(targetLocation, { keepExistingOnError: false })
       setCityQuery('')
     } catch {
-      setLocationMessage(language === 'hi'
-        ? `"${query}" के लिए लाइव हवा डेटा लोड नहीं हो सका।`
-        : `Could not load air-quality data for "${query}".`)
+      setLocationNotice({ code: 'SEARCH_LOAD_FAILED', query })
       setCityQuery('')
       setLoading(false)
     }
@@ -1276,6 +1168,10 @@ function App() {
   }
 
   function startNewConversation() {
+    chatEpochRef.current += 1
+    assistantAbortRef.current?.abort()
+    setIsThinking(false)
+    setChatProgress('')
     setActiveConversationId(null)
     setMessages([getGreetingMessage(language)])
     setRecentDrawerOpen(false)
@@ -1284,6 +1180,10 @@ function App() {
 
   function openConversation(conv) {
     if (!conv) return
+    chatEpochRef.current += 1
+    assistantAbortRef.current?.abort()
+    setIsThinking(false)
+    setChatProgress('')
     setActiveConversationId(conv.id)
     setMessages(conv.messages?.length ? conv.messages : [getGreetingMessage(language)])
     setRecentDrawerOpen(false)
@@ -1294,6 +1194,10 @@ function App() {
   function deleteConversation(id) {
     setConversations((old) => old.filter((c) => c.id !== id))
     if (activeConversationId === id) {
+      chatEpochRef.current += 1
+      assistantAbortRef.current?.abort()
+      setIsThinking(false)
+      setChatProgress('')
       setActiveConversationId(null)
       setMessages([getGreetingMessage(language)])
     }
@@ -1304,6 +1208,7 @@ function App() {
     event.preventDefault()
     const text = question.trim()
     if (!text) return
+    const myEpoch = ++chatEpochRef.current
     const baseMessages = messages.filter((item) => item && !item.thinking)
     const isHealthSharingActive = Boolean(selectedMemberProfile?.shareHealthWithAi)
     const historySnapshot = baseMessages
@@ -1321,6 +1226,7 @@ function App() {
     const progressTimer = setTimeout(() => setChatProgress(language === 'hi' ? 'आपकी प्रोफ़ाइल से सलाह मिलाई जा रही है...' : 'Matching advice to your profile...'), 1200)
     const actionTimer = setTimeout(() => setChatProgress(language === 'hi' ? 'सबसे अच्छा कम-प्रभाव वाला काम खोजा जा रहा है...' : 'Finding the lowest-impact action...'), 2800)
     const controller = new AbortController()
+    assistantAbortRef.current = controller
     const requestTimeout = setTimeout(() => controller.abort(), 28000)
     try {
       const sanitizedMemberForAi = selectedMemberProfile
@@ -1376,15 +1282,22 @@ function App() {
         homeAssessment,
         isHealthSharingActive,
       })
+      if (chatEpochRef.current !== myEpoch) return
       const finalMessages = [...baseMessages, userMessage, replyMsg]
       setMessages(finalMessages)
+      if (chatEpochRef.current !== myEpoch) return
       persistTurnToConversation(finalMessages)
     } finally {
       clearTimeout(progressTimer)
       clearTimeout(actionTimer)
       clearTimeout(requestTimeout)
-      setChatProgress('')
-      setIsThinking(false)
+      if (assistantAbortRef.current === controller) {
+        assistantAbortRef.current = null
+      }
+      if (chatEpochRef.current === myEpoch) {
+        setChatProgress('')
+        setIsThinking(false)
+      }
     }
   }
 
@@ -1929,7 +1842,9 @@ function App() {
             </button>
           </div>
         </div>
-        {locationMessage && <div className="location-alert" role="status">{locationMessage}</div>}
+        {formatLocationNotice(locationNotice, language) && (
+          <div className="location-alert" role="status">{formatLocationNotice(locationNotice, language)}</div>
+        )}
         {(backendStatus === 'waking' || backendStatus === 'unavailable') && (
           <div className={`backend-status-banner ${backendStatus}`} role="status">
             <div className="backend-status-copy">
@@ -2493,6 +2408,7 @@ function App() {
         open={memberModalOpen}
         language={language}
         editingMemberId={editingMemberId}
+        canDeleteMember={householdProfiles.length > 1}
         memberForm={memberForm}
         setMemberForm={setMemberForm}
         confirmDeleteId={confirmDeleteId}
@@ -2533,306 +2449,41 @@ function App() {
         onClose={() => setAllHistoryOpen(false)}
       />
 
-      {tourOpen && (() => {
-        const tourSteps = language === 'hi'
-          ? [
-              {
-                title: 'वर्तमान वायु गुणवत्ता और पूर्वानुमान',
-                body: tourPairArrangement === 'vertical'
-                  ? 'ऊपर वाले कार्ड में Open-Meteo CAMS द्वारा मॉडल किया गया US AQI और नीचे वाले कार्ड में अगले घंटों का पूर्वानुमान दिखता है। यह आधिकारिक CPCB ग्राउंड माप से अलग है।'
-                  : 'बाईं ओर Open-Meteo CAMS द्वारा मॉडल किया गया US AQI और दाईं ओर अगले घंटों का पूर्वानुमान दिखता है। यह आधिकारिक CPCB ग्राउंड माप से अलग है।',
-              },
-              {
-                title: 'आधिकारिक CPCB और प्रमुख प्रदूषक',
-                body: 'उपलब्ध होने पर नज़दीकी CPCB स्टेशन वास्तविक माप दिखाता है। नीचे 6 प्रदूषक कार्ड हैं—किसी भी शब्द को समझने के लिए "इन आंकड़ों का क्या मतलब है?" पर क्लिक करें।',
-              },
-              {
-                title: 'परिवार, दैनिक प्रगति और कार्य योजना',
-                body: 'सदस्य चुनें या जोड़ें, "विवरण देखें" से कारण और समय खोलें, और गोले पर टैप करके आज की प्रगति अपडेट करें (यह कार्य पूर्णता ट्रैक करता है)।',
-              },
-              {
-                title: 'घर की हवा सुधारें — घर का आकलन',
-                body: 'अपने घर की हवा के लिए "सटीक घर का आकलन" पर क्लिक करें। यहाँ कमरे, वेंटिलेशन, रसोई ईंधन और धुएं के स्रोत सहेजकर व्यक्तिगत सलाह पाएं।',
-              },
-              {
-                title: 'घर की हवा सुधारें — कम बजट विकल्प',
-                body: 'बिना प्यूरीफायर के सस्ते व व्यावहारिक उपाय देखने के लिए "कम बजट विकल्प" खोलें। आप उपायों को पूर्ण या सहेजा गया के रूप में फ़िल्टर कर सकते हैं।',
-              },
-              {
-                title: 'स्मार्ट विकल्प और वायु गुणवत्ता 101',
-                body: 'यात्रा या व्यायाम के सुरक्षित विकल्पों की तुलना करें, और नीचे "अपने वायु-गुणवत्ता नंबरों को समझें" व "वायु गुणवत्ता 101" से आसान भाषा में सीखें।',
-              },
-              {
-                title: 'AirWise AI सहायक (लाइव चैट)',
-                body: 'हमने आपके लिए AI सहायक खोला है। नीचे बॉक्स में AQI, प्रदूषक, पूर्वानुमान या स्वास्थ्य-सजग सुझाव पूछें और भेजें (स्वास्थ्य साझाकरण केवल आपकी अनुमति से)।',
-              },
-              {
-                title: 'पिछली बातचीत का इतिहास',
-                body: 'ऊपर घड़ी (इतिहास) आइकन से पिछली बातचीत कभी भी खोलें, किसी भी पुराने चैट पर क्लिक करके उसे वहीं से जारी रखें, या "सभी देखें" से पूरा इतिहास प्रबंधित करें।',
-              },
-              {
-                title: 'प्रोफ़ाइल मेनू, भूमिकाएं और टूर',
-                body: 'हमने ऊपर प्रोफ़ाइल मेनू खोला है। अपनी भूमिका बदलने के लिए Family, Student, Mother, Office या Senior चुनें, "अपना सेटअप चुनें" खोलें, या टूर दोबारा देखने के लिए "मार्गदर्शित टूर फिर से देखें" पर क्लिक करें।',
-              },
-            ]
-          : [
-              {
-                title: 'Current Air Quality & Hourly Forecast',
-                body: tourPairArrangement === 'vertical'
-                  ? 'The top card shows your current US AQI modelled by Open-Meteo CAMS; the card below previews upcoming hours. Modelled estimates stay clearly separate from official CPCB measurements.'
-                  : 'Left shows your current US AQI modelled by Open-Meteo CAMS; right previews upcoming hours. Modelled estimates stay clearly separate from official CPCB measurements.',
-              },
-              {
-                title: 'Official CPCB & Pollutant Breakdown',
-                body: 'When nearby, CPCB shows measured ground readings. Below are 6 pollutant cards—click any (i) button or "What do these numbers mean?" to learn what each metric means.',
-              },
-              {
-                title: 'Household, Daily Progress & Action Plan',
-                body: 'Switch or add household members, expand "View details" for why and timing, and tap circles to track completed actions (without claiming measured emission drops).',
-              },
-              {
-                title: 'Improve Indoor Air — Assess My Home',
-                body: 'Click "Assess my home" to enter your rooms, ventilation, cooking fuel, and indoor smoke sources. AirWise tailors indoor steps to your actual home setup.',
-              },
-              {
-                title: 'Improve Indoor Air — Low-Budget Options',
-                body: 'Click "Low-budget options" for practical, affordable steps without an air purifier. Filter recommendations and mark actions as Done or Saved.',
-              },
-              {
-                title: 'Smart Choice & Air Quality 101',
-                body: 'Compare commute and exercise options in Smart Choice, then scroll down to Understanding Your Numbers and Air Quality 101 for plain-language guides.',
-              },
-              {
-                title: 'AirWise AI Assistant',
-                body: 'We opened the assistant for you—type questions about AQI, pollutants, forecasts, or household actions below and press Send. Health sharing stays off unless you opt in.',
-              },
-              {
-                title: 'Conversation History',
-                body: 'Use the History icon in the assistant header to browse past chats, click any saved thread to reopen and continue it, or open "View all" to manage your history.',
-              },
-              {
-                title: 'Profile Menu, Roles & Tour Replay',
-                body: 'We opened the Profile menu above. Select Family, Student, Mother, Office, or Senior to switch your role, open "Personalize setup", or click "Replay guided tour" anytime to restart this guide.',
-              },
-            ]
-        const currentStep = tourSteps[tourStep] || tourSteps[0]
-        return (
-          <aside
-            ref={tourCardRef}
-            className={`tour-card ${tourStep === 6 || tourStep === 7 ? 'step-assistant' : ''}`}
-            data-placement={tourCardLayout.placement}
-            style={tourCardLayout.top != null ? { left: `${tourCardLayout.left}px`, top: `${tourCardLayout.top}px`, bottom: 'auto' } : undefined}
-            role="dialog"
-            aria-modal="false"
-            aria-labelledby="tour-step-title"
-          >
-            <div className="tour-card-head">
-              <span className="tour-step-pill">
-                {language === 'hi' ? `${tourStep + 1} / ${tourSteps.length}` : `Step ${tourStep + 1} of ${tourSteps.length}`}
-              </span>
-              <button
-                type="button"
-                className="tour-close-x"
-                onClick={closeTour}
-                aria-label={language === 'hi' ? 'टूर बंद करें' : 'Close guided tour'}
-              >
-                ×
-              </button>
-            </div>
-            <h3 id="tour-step-title">{currentStep.title}</h3>
-            <p>{currentStep.body}</p>
-            <div className="tour-card-actions">
-              <button type="button" className="tour-skip-btn" onClick={closeTour}>
-                {language === 'hi' ? 'टूर छोड़ें' : 'Skip tour'}
-              </button>
-              <div className="tour-nav-group">
-                <button
-                  type="button"
-                  className="tour-nav-btn"
-                  disabled={tourStep === 0}
-                  onClick={() => goToTourStep(Math.max(0, tourStep - 1))}
-                >
-                  {language === 'hi' ? 'पीछे' : 'Back'}
-                </button>
-                {tourStep < tourSteps.length - 1 ? (
-                  <button
-                    type="button"
-                    className="tour-primary-btn"
-                    onClick={() => goToTourStep(Math.min(tourSteps.length - 1, tourStep + 1))}
-                  >
-                    {language === 'hi' ? 'आगे' : 'Next'}
-                  </button>
-                ) : (
-                  <button type="button" className="tour-primary-btn" onClick={closeTour}>
-                    {language === 'hi' ? 'पूर्ण' : 'Done'}
-                  </button>
-                )}
-              </div>
-            </div>
-          </aside>
-        )
-      })()}
+      <GuidedTourOverlay
+        open={tourOpen}
+        tourStep={tourStep}
+        tourPairArrangement={tourPairArrangement}
+        tourCardLayout={tourCardLayout}
+        tourCardRef={tourCardRef}
+        language={language}
+        onGoToStep={goToTourStep}
+        onClose={closeTour}
+      />
 
-      {assistantOpen ? (
-        <aside className={`assistant ${tourOpen && tourStep === 6 ? 'tour-highlight' : ''}`}>
-          <div className="assistant-header">
-            <div className="assistant-title"><span><Sparkles size={16} /></span><div><strong>AirWise Assistant</strong><small><i /> {isThinking ? (language === 'hi' ? 'जवाब खोजा जा रहा है' : 'Finding the best answer') : (language === 'hi' ? 'ऑनलाइन' : 'Online')}</small></div></div>
-            <div className="assistant-controls">
-              <button
-                type="button"
-                className="assistant-icon-btn"
-                onClick={startNewConversation}
-                aria-label={language === 'hi' ? 'नई बातचीत' : 'New conversation'}
-                title={language === 'hi' ? 'नई बातचीत' : 'New conversation'}
-              >
-                <Plus size={15} />
-              </button>
-              <button
-                type="button"
-                className={`assistant-icon-btn ${recentDrawerOpen ? 'active' : ''} ${tourOpen && tourStep === 7 ? 'tour-highlight-sub' : ''}`}
-                onClick={() => setRecentDrawerOpen((open) => !open)}
-                aria-label={language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}
-                title={language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}
-                aria-expanded={recentDrawerOpen}
-              >
-                <History size={15} />
-              </button>
-              <button
-                className="assistant-minimize"
-                onClick={() => setAssistantOpen(false)}
-                aria-label={language === 'hi' ? 'सहायक छोटा करें' : 'Minimize assistant'}
-                title={language === 'hi' ? 'सहायक छोटा करें' : 'Minimize assistant'}
-              >
-                <Minus size={16} />
-              </button>
-              <button
-                className="assistant-close"
-                onClick={() => { startNewConversation(); setAssistantOpen(false) }}
-                aria-label={language === 'hi' ? 'सहायक बंद करें और रीसेट करें' : 'Close and reset assistant'}
-                title={language === 'hi' ? 'सहायक बंद करें' : 'Close assistant'}
-              >
-                <X size={16} strokeWidth={2.5} />
-              </button>
-            </div>
-          </div>
-          {recentDrawerOpen && (
-            <div className={`recent-history-panel ${tourOpen && tourStep === 7 ? 'tour-highlight-sub' : ''}`} role="region" aria-label={language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}>
-              <div className="recent-history-head">
-                <strong>{language === 'hi' ? 'हाल की बातचीत' : 'Recent conversations'}</strong>
-                <button type="button" onClick={() => { setRecentDrawerOpen(false); setAllHistoryOpen(true) }}>
-                  {language === 'hi' ? `सभी देखें (${conversations.length})` : `View all (${conversations.length})`}
-                </button>
-              </div>
-              {conversations.length > 0 ? (
-                <div className="recent-history-list">
-                  {conversations.slice(0, 5).map((conv) => (
-                    <button
-                      key={conv.id}
-                      type="button"
-                      className={`recent-history-item ${conv.id === activeConversationId ? 'selected' : ''}`}
-                      onClick={() => openConversation(conv)}
-                    >
-                      <MessageSquare size={13} />
-                      <div>
-                        <div className="conv-title-row">
-                          <strong>{conv.title}</strong>
-                          <span className="conv-lang-badge">{(conv.language || 'en').toUpperCase()}</span>
-                        </div>
-                        <small>{formatConversationTime(conv.updatedAt, language)}</small>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="recent-history-empty">
-                  {language === 'hi' ? 'कोई पिछली बातचीत नहीं।' : 'No saved conversations yet.'}
-                </p>
-              )}
-            </div>
-          )}
-          <div className="messages">
-            {messages.map((message, index) => (
-              <div key={index} className={`message ${message.role}`}>
-                {message.role === 'assistant' && <span className="bot-avatar"><Sparkles size={13} /></span>}
-                <div className="message-body">
-                  <div className="message-bubble">
-                    <p>{formatAssistantText(message.text)}</p>
-                    {Array.isArray(message.recommendations) && message.recommendations.length > 0 && (
-                      <ul className="message-recs">
-                        {message.recommendations.map((rec, rIdx) => (
-                          <li key={rIdx}>{rec}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  {message.role === 'assistant' && message.source && (
-                    <small className={`message-meta ${message.source}`}>
-                      {message.source === 'openrouter' || message.source === 'gemini'
-                        ? `${message.model === 'google/gemini-2.5-flash' ? 'Gemini 2.5 Flash' : (message.model || 'AI')}${message.dataStatusLabel ? ` · ${message.dataStatusLabel}` : ''}`
-                        : message.source === 'fallback'
-                          ? `${language === 'hi' ? 'लोकल सुरक्षा सहायक' : 'Local safety assistant'}${message.fallbackReason ? ` · ${message.fallbackReason}` : ''}`
-                          : (language === 'hi' ? 'ऑफ़लाइन सुरक्षा उत्तर' : 'Offline safety assistant')}
-                    </small>
-                  )}
-                </div>
-              </div>
-            ))}
-            {isThinking && (
-              <div className="thinking-status" role="status" aria-live="polite">
-                <span className="thinking-dots"><i /><i /><i /></span>
-                <span>{chatProgress}</span>
-              </div>
-            )}
-          </div>
-            {messages.some((m) => m?.healthShared) && !selectedMemberProfile?.shareHealthWithAi && (
-              <div className="assistant-privacy-note" role="status">
-                {language === 'hi'
-                  ? 'AI स्वास्थ्य साझाकरण बंद है — पहले के स्वास्थ्य-साझा संदेश नए AI अनुरोधों में नहीं भेजे जाएंगे (स्थानीय चैट हिस्ट्री सुरक्षित है)।'
-                  : 'AI health sharing is off — earlier health-shared turns are excluded from new AI requests (local chat history is kept).'}
-              </div>
-            )}
-          <div className="quick-prompts">
-            <button onClick={() => setQuestion(
-              language === 'hi'
-                ? (profile === 'Mother'
-                    ? 'आज मैं सुरक्षित तरीके से खाना कैसे बना सकती हूँ?'
-                    : profile === 'Office'
-                      ? 'आज ऑफिस जाते समय प्रदूषण से कैसे बचूं?'
-                      : profile === 'Student'
-                        ? 'क्या आज मेरे लिए बाहर खेल की कक्षा में जाना सुरक्षित है?'
-                        : 'आज मुझे घर के अंदर क्या सावधानी रखनी चाहिए?')
-                : (profile === 'Mother'
-                    ? 'How can I cook safely today?'
-                    : profile === 'Office'
-                      ? 'How should I handle my office commute?'
-                      : profile === 'Student'
-                        ? 'Is it safe for me to attend sports class?'
-                        : 'What should I do indoors today?'),
-            )}>
-              {language === 'hi'
-                ? (profile === 'Mother' ? 'खाना बनाना सुरक्षित?' : profile === 'Office' ? 'ऑफिस जाना?' : profile === 'Student' ? 'खेल की कक्षा?' : 'घर के अंदर')
-                : (profile === 'Mother' ? 'Cooking safely?' : profile === 'Office' ? 'Commute plan?' : profile === 'Student' ? 'Sports class?' : 'Indoor plan')}
-            </button>
-            <button onClick={() => setQuestion(
-              language === 'hi'
-                ? (profile === 'Senior' ? 'प्रदूषण के किन लक्षणों पर ध्यान देना चाहिए?' : 'आज घर के अंदर हवा और वेंटिलेशन कैसे संभालें?')
-                : (profile === 'Senior' ? 'What symptoms should I watch for?' : 'How should I ventilate my home?'),
-            )}>
-              {language === 'hi'
-                ? (profile === 'Senior' ? 'लक्षण निगरानी' : 'घर के अंदर सुझाव')
-                : (profile === 'Senior' ? 'Health watch' : 'Indoor tips')}
-            </button>
-          </div>
-          <form className="chat-form" onSubmit={submitQuestion}>
-            <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={language === 'hi' ? 'हवा की गुणवत्ता पूछें...' : 'Ask about air quality...'} disabled={isThinking} />
-            <button aria-label={language === 'hi' ? (isThinking ? 'उत्तर की प्रतीक्षा है' : 'संदेश भेजें') : (isThinking ? 'Waiting for response' : 'Send message')} disabled={isThinking}>
-              {isThinking ? <span className="send-spinner" /> : <Send size={16} />}
-            </button>
-          </form>
-        </aside>
-      ) : (
-        <button className={`assistant-fab ${tourOpen && tourStep === 6 ? 'tour-highlight' : ''}`} onClick={() => setAssistantOpen(true)} aria-label={language === 'hi' ? 'AI सहायक खोलें' : 'Open assistant'}><MessageCircle size={21} /></button>
-      )}
+      <AssistantDrawer
+        open={assistantOpen}
+        language={language}
+        profile={activeProfile}
+        isThinking={isThinking}
+        chatProgress={chatProgress}
+        messages={messages}
+        question={question}
+        recentDrawerOpen={recentDrawerOpen}
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        healthSharingOffNotice={messages.some((m) => m?.healthShared) && !selectedMemberProfile?.shareHealthWithAi}
+        tourHighlight={tourOpen && tourStep === 6}
+        tourHistoryHighlight={tourOpen && tourStep === 7}
+        onOpen={() => setAssistantOpen(true)}
+        onMinimize={() => setAssistantOpen(false)}
+        onCloseAndReset={() => { startNewConversation(); setAssistantOpen(false) }}
+        onNewConversation={startNewConversation}
+        onToggleRecentDrawer={() => setRecentDrawerOpen((open) => !open)}
+        onOpenAllHistory={() => { setRecentDrawerOpen(false); setAllHistoryOpen(true) }}
+        onSelectConversation={openConversation}
+        onChangeQuestion={setQuestion}
+        onSubmit={submitQuestion}
+      />
     </main>
   )
 }

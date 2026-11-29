@@ -1,5 +1,5 @@
 {
-  "name": "promptwarrior",
+  "name": "airwise-ai",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "server": "node server.mjs",
-    "test": "node --test tests"
+    "test": "node --input-type=module -e \"import { readdirSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; const files = readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).sort().map((f) => 'tests/' + f); execFileSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });\""
   },
   "dependencies": {
     "concurrently": "^9.2.5",

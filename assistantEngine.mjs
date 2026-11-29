@@ -307,18 +307,63 @@ export async function processAssistantRequest(body, config, fetchImpl = fetch) {
   const aqi = rawAqi !== null && rawAqi !== undefined && Number.isFinite(Number(rawAqi))
     ? Number(rawAqi)
     : null
-  const profile = String(body?.profile || 'Family')
-  const location = String(body?.location || 'the selected location')
-  const action = String(body?.action || '')
-  const preferences = body?.preferences || {}
+  const profile = String(body?.profile || 'Family').trim().slice(0, 60) || 'Family'
+  const location = String(body?.location || 'the selected location').trim().slice(0, 120) || 'the selected location'
+  const action = String(body?.action || '').trim().slice(0, 200)
+  const preferences = body?.preferences && typeof body.preferences === 'object' ? body.preferences : {}
   const language = String(body?.language || 'en') === 'hi' ? 'Hindi' : 'English'
-  const householdMember = body?.householdMember || null
-  const homeAssessment = body?.homeAssessment || null
-  const dataStatus = String(body?.dataStatus || (aqi !== null ? 'live' : 'unavailable'))
-  const forecast = Array.isArray(body?.forecast) ? body.forecast : []
-  const airData = body?.air || {}
-  const cpcbData = body?.cpcb || null
-  const decisionChoice = String(body?.decisionChoice || 'none')
+  const rawMember = body?.householdMember && typeof body.householdMember === 'object' ? body.householdMember : null
+  const normalizedSensitivity = typeof rawMember?.sensitivity === 'string'
+    ? rawMember.sensitivity.trim()
+    : ''
+  const hasExplicitMemberConsent = Boolean(
+    normalizedSensitivity && normalizedSensitivity.toLowerCase() !== 'not shared',
+  )
+  const householdMember = rawMember
+    ? {
+        ...(rawMember.id ? { id: String(rawMember.id).slice(0, 64) } : {}),
+        ...(rawMember.name ? { name: String(rawMember.name).slice(0, 80) } : {}),
+        ...(rawMember.relationship ? { relationship: String(rawMember.relationship).slice(0, 40) } : {}),
+        ...(rawMember.role ? { role: String(rawMember.role).slice(0, 40) } : {}),
+        ...(rawMember.routine ? { routine: String(rawMember.routine).slice(0, 120) } : {}),
+        ...(rawMember.travelPreference ? { travelPreference: String(rawMember.travelPreference).slice(0, 60) } : {}),
+        ...(rawMember.outdoorActivity ? { outdoorActivity: String(rawMember.outdoorActivity).slice(0, 40) } : {}),
+        ...(rawMember.indoorEquipment ? { indoorEquipment: String(rawMember.indoorEquipment).slice(0, 60) } : {}),
+        ...(hasExplicitMemberConsent
+          ? { sensitivity: normalizedSensitivity.slice(0, 60) }
+          : { sensitivity: 'Not shared' }),
+        ...(hasExplicitMemberConsent && Array.isArray(rawMember.healthSensitivities)
+          ? {
+              healthSensitivities: rawMember.healthSensitivities
+                .filter((item) => typeof item === 'string')
+                .map((item) => item.trim().slice(0, 40))
+                .filter(Boolean)
+                .slice(0, 10),
+            }
+          : {}),
+      }
+    : null
+  const rawHome = body?.homeAssessment && typeof body.homeAssessment === 'object' ? body.homeAssessment : null
+  const homeAssessment = rawHome
+    ? {
+        cookingFuel: String(rawHome.cookingFuel || '').slice(0, 60),
+        exhaust: String(rawHome.exhaust || '').slice(0, 60),
+        purifier: String(rawHome.purifier || '').slice(0, 60),
+        indoorSmoke: String(rawHome.indoorSmoke || '').slice(0, 60),
+        kitchenLayout: String(rawHome.kitchenLayout || '').slice(0, 60),
+      }
+    : null
+  const dataStatus = String(body?.dataStatus || (aqi !== null ? 'live' : 'unavailable')).slice(0, 24)
+  const forecast = Array.isArray(body?.forecast)
+    ? body.forecast
+      .slice(0, 24)
+      .map((val) => Number(val))
+      .filter((val) => Number.isFinite(val))
+      .map((val) => Math.round(val))
+    : []
+  const airData = body?.air && typeof body.air === 'object' ? body.air : {}
+  const cpcbData = body?.cpcb && typeof body.cpcb === 'object' ? body.cpcb : null
+  const decisionChoice = String(body?.decisionChoice || 'none').trim().slice(0, 40) || 'none'
   const history = Array.isArray(body?.history)
     ? body.history
       .filter((item) => item && (item.role === 'user' || item.role === 'assistant') && typeof item.text === 'string' && item.text.trim())
@@ -366,16 +411,20 @@ export async function processAssistantRequest(body, config, fetchImpl = fetch) {
     .map(([k, v]) => `${k}=${v}`)
   const pollutantCtx = pollutantPairs.length ? pollutantPairs.join('; ') : 'pollutants=unavailable'
 
+  const cpcbStationName = String(cpcbData?.station?.name || '').trim().slice(0, 120)
   const cpcbContext = cpcbData?.available
-    ? `cpcb_station="${cpcbData.station?.name}" (${cpcbData.station?.distanceKm}km, time=${cpcbData.station?.lastUpdateRaw}, stale=${Boolean(cpcbData.station?.isStale)}, pollutants=${JSON.stringify(cpcbData.pollutants)}, indian_naqi=${cpcbData.indianAqi?.valid ? cpcbData.indianAqi.aqi : 'not_calculated_no_16h_history'})`
+    ? `cpcb_station="${cpcbStationName}" (${cpcbData.station?.distanceKm}km, time=${cpcbData.station?.lastUpdateRaw}, stale=${Boolean(cpcbData.station?.isStale)}, pollutants=${JSON.stringify(cpcbData.pollutants)}, indian_naqi=${cpcbData.indianAqi?.valid ? cpcbData.indianAqi.aqi : 'not_calculated_no_16h_history'})`
     : 'cpcb_station=unavailable'
 
   const memberCtx = householdMember
     ? `member=${JSON.stringify(householdMember)}`
     : `profile=${profile}`
-  const compactPrefs = householdMember
-    ? { budget: preferences?.budget, ...(homeAssessment ? {} : { cooking: preferences?.cooking }) }
-    : preferences
+  const compactPrefs = {
+    ...(preferences?.budget ? { budget: String(preferences.budget).slice(0, 40) } : {}),
+    ...(!householdMember && preferences?.commute ? { commute: String(preferences.commute).slice(0, 60) } : {}),
+    ...(!householdMember && preferences?.indoor ? { indoor: String(preferences.indoor).slice(0, 60) } : {}),
+    ...(!homeAssessment && preferences?.cooking ? { cooking: String(preferences.cooking).slice(0, 60) } : {}),
+  }
   const homeCtx = homeAssessment
     ? `home=${JSON.stringify({
         cookingFuel: homeAssessment.cookingFuel,

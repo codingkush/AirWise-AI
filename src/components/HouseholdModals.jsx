@@ -245,6 +245,7 @@ export function HouseholdMemberModal({
   open,
   language,
   editingMemberId,
+  canDeleteMember = true,
   memberForm,
   setMemberForm,
   confirmDeleteId,
@@ -427,7 +428,7 @@ export function HouseholdMemberModal({
                 ? (language === 'hi' ? 'बदलाव सहेजें' : 'Save changes')
                 : (language === 'hi' ? 'सदस्य जोड़ें' : 'Add member')}
             </button>
-            {editingMemberId && (
+            {editingMemberId && canDeleteMember && (
               confirmDeleteId === editingMemberId ? (
                 <button
                   type="button"

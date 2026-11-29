@@ -114,32 +114,71 @@ export function createEmptyAir(loc) {
 // Unhealthy 151-200, Very Unhealthy 201-300, Hazardous 301+
 // ---------------------------------------------------------------------------
 
+const AQI_STATUS_BANDS = [
+  {
+    max: 50,
+    tone: 'good',
+    en: { label: 'Good', advice: 'Air quality is satisfactory.' },
+    hi: { label: 'अच्छी', advice: 'हवा की गुणवत्ता संतोषजनक है।' },
+  },
+  {
+    max: 100,
+    tone: 'moderate',
+    en: { label: 'Moderate', advice: 'Sensitive people should take care.' },
+    hi: { label: 'सामान्य', advice: 'संवेदनशील लोगों को सावधानी बरतनी चाहिए।' },
+  },
+  {
+    max: 150,
+    tone: 'sensitive',
+    en: { label: 'Unhealthy for Sensitive', advice: 'Reduce prolonged outdoor exertion.' },
+    hi: { label: 'संवेदनशील के लिए अस्वस्थ', advice: 'लंबी बाहरी गतिविधि कम करें।' },
+  },
+  {
+    max: 200,
+    tone: 'unhealthy',
+    en: { label: 'Unhealthy', advice: 'Limit outdoor time where possible.' },
+    hi: { label: 'अस्वस्थ', advice: 'जहां संभव हो बाहर का समय कम करें।' },
+  },
+  {
+    max: 300,
+    tone: 'very',
+    en: { label: 'Very Unhealthy', advice: 'Avoid outdoor activity.' },
+    hi: { label: 'बहुत अस्वस्थ', advice: 'बाहरी गतिविधि से बचें।' },
+  },
+  {
+    max: Infinity,
+    tone: 'hazardous',
+    en: { label: 'Hazardous', advice: 'Stay indoors and keep air clean.' },
+    hi: { label: 'खतरनाक', advice: 'घर के अंदर रहें और हवा साफ रखें।' },
+  },
+]
+
 export function aqiStatus(value, language) {
+  const isHi = language === 'hi'
   if (!Number.isFinite(value)) {
-    return language === 'hi'
+    return isHi
       ? { label: 'डेटा अनुपलब्ध', tone: 'muted', advice: 'वर्तमान वायु गुणवत्ता डेटा लोड नहीं हो सका।' }
       : { label: 'Unavailable', tone: 'muted', advice: 'Current air quality data could not be loaded.' }
   }
-  if (language === 'hi') {
-    if (value <= 50) return { label: 'अच्छी', tone: 'good', advice: 'हवा की गुणवत्ता संतोषजनक है।' }
-    if (value <= 100) return { label: 'सामान्य', tone: 'moderate', advice: 'संवेदनशील लोगों को सावधानी बरतनी चाहिए।' }
-    if (value <= 150) return { label: 'संवेदनशील के लिए अस्वस्थ', tone: 'sensitive', advice: 'लंबी बाहरी गतिविधि कम करें।' }
-    if (value <= 200) return { label: 'अस्वस्थ', tone: 'unhealthy', advice: 'जहां संभव हो बाहर का समय कम करें।' }
-    if (value <= 300) return { label: 'बहुत अस्वस्थ', tone: 'very', advice: 'बाहरी गतिविधि से बचें।' }
-    return { label: 'खतरनाक', tone: 'hazardous', advice: 'घर के अंदर रहें और हवा साफ रखें।' }
-  }
-  if (value <= 50) return { label: 'Good', tone: 'good', advice: 'Air quality is satisfactory.' }
-  if (value <= 100) return { label: 'Moderate', tone: 'moderate', advice: 'Sensitive people should take care.' }
-  if (value <= 150) return { label: 'Unhealthy for Sensitive', tone: 'sensitive', advice: 'Reduce prolonged outdoor exertion.' }
-  if (value <= 200) return { label: 'Unhealthy', tone: 'unhealthy', advice: 'Limit outdoor time where possible.' }
-  if (value <= 300) return { label: 'Very Unhealthy', tone: 'very', advice: 'Avoid outdoor activity.' }
-  return { label: 'Hazardous', tone: 'hazardous', advice: 'Stay indoors and keep air clean.' }
+  const band = AQI_STATUS_BANDS.find((entry) => value <= entry.max) || AQI_STATUS_BANDS[AQI_STATUS_BANDS.length - 1]
+  const copy = isHi ? band.hi : band.en
+  return { label: copy.label, tone: band.tone, advice: copy.advice }
 }
 
 // ---------------------------------------------------------------------------
 // Pollutant severity badges
-// US EPA / WHO-aligned concentration breakpoints (µg/m³)
+// Concentration breakpoints (µg/m³ for PM2.5, PM10, O3, NO2, SO2;
+// CO compares the mg/m³-converted display value against 4.4 / 9.4 / 12.4)
 // ---------------------------------------------------------------------------
+
+const POLLUTANT_BREAKPOINTS = {
+  pm25: [12, 35.4, 55.4],
+  pm10: [54, 154, 254],
+  o3: [100, 160, 200],
+  no2: [40, 100, 200],
+  co: [4.4, 9.4, 12.4],
+  so2: [40, 120, 250],
+}
 
 export function getPollutantSeverity(type, value, language) {
   const isHi = language === 'hi'
@@ -152,43 +191,16 @@ export function getPollutantSeverity(type, value, language) {
     elevated: isHi ? 'बढ़ा हुआ' : 'Elevated',
     high: isHi ? 'उच्च' : 'High',
   }
-  if (type === 'pm25') {
-    if (value <= 12) return { label: labels.good, tone: 'good' }
-    if (value <= 35.4) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 55.4) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
+  const thresholds = typeof type === 'string' && Object.hasOwn(POLLUTANT_BREAKPOINTS, type)
+    ? POLLUTANT_BREAKPOINTS[type]
+    : null
+  if (!thresholds) {
+    return { label: labels.moderate, tone: 'moderate' }
   }
-  if (type === 'pm10') {
-    if (value <= 54) return { label: labels.good, tone: 'good' }
-    if (value <= 154) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 254) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'o3') {
-    if (value <= 100) return { label: labels.good, tone: 'good' }
-    if (value <= 160) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 200) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'no2') {
-    if (value <= 40) return { label: labels.good, tone: 'good' }
-    if (value <= 100) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 200) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'co') {
-    if (value <= 4.4) return { label: labels.good, tone: 'good' }
-    if (value <= 9.4) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 12.4) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  if (type === 'so2') {
-    if (value <= 40) return { label: labels.good, tone: 'good' }
-    if (value <= 120) return { label: labels.moderate, tone: 'moderate' }
-    if (value <= 250) return { label: labels.elevated, tone: 'high' }
-    return { label: labels.high, tone: 'high' }
-  }
-  return { label: labels.moderate, tone: 'moderate' }
+  if (value <= thresholds[0]) return { label: labels.good, tone: 'good' }
+  if (value <= thresholds[1]) return { label: labels.moderate, tone: 'moderate' }
+  if (value <= thresholds[2]) return { label: labels.elevated, tone: 'high' }
+  return { label: labels.high, tone: 'high' }
 }
 
 // ---------------------------------------------------------------------------
@@ -208,10 +220,15 @@ export function getCpcbUnavailableMessage(cpcb, language) {
       ? 'आधिकारिक CPCB स्टेशन केवल भारत के लिए हैं — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
       : 'Official CPCB stations cover India only — showing Open-Meteo CAMS modelled US AQI.'
   }
-  if (code === 'BACKEND_UNREACHABLE' || code === 'NETWORK_ERROR') {
+  if (code === 'BACKEND_UNREACHABLE') {
     return isHi
       ? 'स्थानीय CPCB बैकएंड सेवा से कनेक्ट नहीं हो सका — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
       : 'Could not connect to the local CPCB backend service — showing Open-Meteo CAMS modelled US AQI.'
+  }
+  if (code === 'NETWORK_ERROR') {
+    return isHi
+      ? 'आधिकारिक CPCB डेटा सेवा तक नहीं पहुंचा जा सका — Open-Meteo CAMS मॉडल US AQI दिखाया जा रहा है।'
+      : 'Could not reach the official CPCB data service — showing Open-Meteo CAMS modelled US AQI.'
   }
   if (code === 'TIMEOUT') {
     return isHi
@@ -233,4 +250,53 @@ export function formatAssistantText(text) {
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/\*\*(.*?)\*\*/g, '$1')
     .replace(/^\*\s+/gm, '• ')
+}
+
+// ---------------------------------------------------------------------------
+// Structured location notice formatter (re-localizes cleanly on language switch)
+// ---------------------------------------------------------------------------
+
+export function formatLocationNotice(notice, language) {
+  if (!notice || !notice.code) return ''
+  const isHi = language === 'hi'
+  switch (notice.code) {
+    case 'NO_CURRENT_AQI':
+      return isHi
+        ? 'प्रदाता ने इस स्थान के लिए वर्तमान US AQI रीडिंग नहीं लौटाई।'
+        : 'Provider returned no current US AQI reading for this location.'
+    case 'STALE_REFRESH':
+      return isHi
+        ? 'लाइव रिफ्रेश विफल रहा। पिछली मान्य रीडिंग दिखाई जा रही है (पुरानी हो सकती है)।'
+        : 'Live refresh failed. Showing the last valid reading (may be stale).'
+    case 'LOAD_FAILED':
+      return isHi
+        ? `${notice.city || ''} के लिए वायु गुणवत्ता डेटा लोड नहीं हो सका।`.trim()
+        : `Could not load air-quality data for ${notice.city || 'this location'}.`
+    case 'GEOLOCATION_UNSUPPORTED':
+      return isHi
+        ? 'इस ब्राउज़र में लोकेशन सेवा उपलब्ध नहीं है।'
+        : 'Geolocation is not supported in this browser.'
+    case 'DETECTING_LOCATION':
+      return isHi
+        ? 'आपका स्थान पता लगाया जा रहा है... (आप ऊपर शहर भी खोज सकते हैं)'
+        : 'Detecting your location... (you can also search a city above)'
+    case 'PERMISSION_DENIED':
+      return isHi
+        ? 'लोकेशन अनुमति अस्वीकार की गई। कृपया शहर खोजें।'
+        : 'Location permission denied. Search for a city above instead.'
+    case 'LOCATION_UNAVAILABLE':
+      return isHi
+        ? 'आपका स्थान प्राप्त नहीं हो सका। कृपया शहर खोजें।'
+        : 'Could not determine your location. Try searching for a city above.'
+    case 'SEARCH_NOT_FOUND':
+      return isHi
+        ? `"${notice.query || ''}" के लिए कोई स्थान नहीं मिला।`
+        : `No location found for "${notice.query || ''}".`
+    case 'SEARCH_LOAD_FAILED':
+      return isHi
+        ? `"${notice.query || ''}" के लिए लाइव हवा डेटा लोड नहीं हो सका।`
+        : `Could not load air-quality data for "${notice.query || ''}".`
+    default:
+      return ''
+  }
 }

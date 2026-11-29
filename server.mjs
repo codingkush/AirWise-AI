@@ -67,6 +67,14 @@ function getOpenRouterConfig() {
 
 export function createApp({ assistantMax = ASSISTANT_MAX_PER_WINDOW, cpcbMax = CPCB_MAX_PER_WINDOW } = {}) {
   const app = express()
+  app.disable('x-powered-by')
+  app.use((_request, response, next) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    response.setHeader('X-Frame-Options', 'DENY')
+    response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
+    next()
+  })
   // Trust 1 reverse-proxy hop (e.g. Fly.io's edge proxy) so req.ip reflects the
   // client IP without trusting arbitrary multi-hop X-Forwarded-For chains.
   app.set('trust proxy', 1)
@@ -94,8 +102,8 @@ export function createApp({ assistantMax = ASSISTANT_MAX_PER_WINDOW, cpcbMax = C
       && String(rawLat).trim() !== '' && String(rawLon).trim() !== ''
     const lat = Number(rawLat)
     const lon = Number(rawLon)
-    const city = String(request.query?.city || '').trim()
-    const country = String(request.query?.country || '').trim()
+    const city = String(request.query?.city || '').trim().slice(0, 64)
+    const country = String(request.query?.country || '').trim().slice(0, 64)
 
     if (!hasRawCoords || !Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
       return response.status(400).json({ available: false, errorCode: 'INVALID_COORDS', reason: 'Valid lat (-90 to 90) and lon (-180 to 180) are required.' })

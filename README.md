@@ -17,7 +17,7 @@
   </a>
   <img src="https://img.shields.io/badge/React-19.3.1-3B82A6?style=for-the-badge&logo=react&logoColor=white" alt="React 19" />
   <img src="https://img.shields.io/badge/Express-5.3.0-4B5563?style=for-the-badge&logo=express&logoColor=white" alt="Express 5" />
-  <img src="https://img.shields.io/badge/Node_Tests-31%2F31_Passing-2E7D32?style=for-the-badge" alt="31/31 Node Tests Passing" />
+  <img src="https://img.shields.io/badge/Node_Tests-52%2F52_Passing-2E7D32?style=for-the-badge" alt="52/52 Node Tests Passing" />
   <img src="https://img.shields.io/badge/Bilingual-English_%7C_%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80-5A7D7C?style=for-the-badge" alt="Bilingual English and Hindi" />
 </p>
 
@@ -172,7 +172,7 @@ promptwarrior/
 | **Backend** | Node.js, Express | `^5.3.0` — API proxy, rate limiting (`trust proxy: 1`), production static hosting |
 | **AI Provider** | OpenRouter | `google/gemini-2.5-flash` default; optional configured fallback |
 | **Air Quality Feeds** | Open-Meteo CAMS & `data.gov.in` | Modelled global AQI forecasts + official Indian CPCB station readings |
-| **Linting & Tests** | Oxlint, `node:test`, `node:assert` | `oxlint ^1.90.0` + built-in Node test runner (`31/31` tests passing) |
+| **Linting & Tests** | Oxlint, `node:test`, `node:assert` | `oxlint ^1.90.0` + built-in Node test runner (`52/52` tests passing) |
 | **Dev Tooling** | Concurrently, Dotenv | `^9.2.5` / `^18.0.10` — Parallel frontend/backend dev & `.env` loading |
 
 ---
@@ -261,7 +261,7 @@ npm run build  # Verifies production Vite bundle
 ```
 
 Latest verified suite status:
-- **`npm test`:** `31/31` tests passing
+- **`npm test`:** `52/52` tests passing
 - **`npm run lint`:** `0` warnings, `0` errors
 - **`npm run build`:** Passing
 - **`npm audit`:** `0` vulnerabilities

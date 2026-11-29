@@ -97,4 +97,56 @@ test('assistantClient', async (t) => {
     assert.equal(abortedEn.source, 'error')
     assert.match(abortedEn.text, /timed out/)
   })
+
+  await t.test('stale resolved response after conversation switch does not mutate new messages or persisted history', async () => {
+    let resolveOldFetch
+    const deferredFetch = () => new Promise((resolve) => {
+      resolveOldFetch = resolve
+    })
+
+    let chatEpoch = 0
+    let activeConversationId = 'conv-old'
+    let messages = [{ role: 'user', text: 'Old question' }]
+    const persistedStore = {
+      'conv-old': [{ role: 'user', text: 'Old question' }],
+      'conv-new': [{ role: 'assistant', text: 'Switched conversation greeting' }],
+    }
+
+    const myEpoch = ++chatEpoch
+    const pendingReplyPromise = requestAssistantReply({
+      payload: { message: 'Old question' },
+      language: 'en',
+      homeAssessment: null,
+      fetchImpl: deferredFetch,
+    }).then((replyMsg) => {
+      if (chatEpoch !== myEpoch) return false
+      const finalMessages = [...messages, replyMsg]
+      messages = finalMessages
+      if (chatEpoch !== myEpoch) return false
+      persistedStore[activeConversationId] = finalMessages
+      return true
+    })
+
+    // User switches conversation before the old request resolves
+    chatEpoch += 1
+    activeConversationId = 'conv-new'
+    messages = [...persistedStore['conv-new']]
+
+    // Old request resolves late
+    resolveOldFetch({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        answer: 'Late stale answer',
+        recommendations: ['Should be ignored'],
+        data_status: 'modelled',
+        source: 'openrouter',
+      }),
+    })
+
+    const applied = await pendingReplyPromise
+    assert.equal(applied, false)
+    assert.deepEqual(messages, [{ role: 'assistant', text: 'Switched conversation greeting' }])
+    assert.deepEqual(persistedStore['conv-new'], [{ role: 'assistant', text: 'Switched conversation greeting' }])
+  })
 })

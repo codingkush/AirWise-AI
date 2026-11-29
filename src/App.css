@@ -486,7 +486,7 @@ aside.assistant { position:fixed; right:24px; bottom:20px; z-index:30; width:350
 .chat-form button:disabled { opacity:.72; cursor:wait; }
 .send-spinner { width:13px; height:13px; border:2px solid rgba(255,255,255,.45); border-top-color:white; border-radius:50%; animation:send-spin .7s linear infinite; }
 @keyframes send-spin { to { transform:rotate(360deg); } }
-.assistant-fab { position:fixed; right:24px; bottom:20px; width:52px; height:52px; border:0; border-radius:50%; background:#3d806d; color:white; display:grid; place-items:center; box-shadow:0 12px 30px rgba(38,125,104,.28); }
+.assistant-fab { position:fixed; right:24px; bottom:20px; z-index:30; width:52px; height:52px; border:0; border-radius:50%; background:#3d806d; color:white; display:grid; place-items:center; box-shadow:0 12px 30px rgba(38,125,104,.28); }
 .utility-grid { max-width:1180px; margin:14px auto 0; padding:0 28px; display:flex; flex-direction:column; gap:14px; }
 .indoor-coach-card, .decision-card { min-height:0; padding:16px 18px; }
 .coach-options { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-top:10px; align-items:start; }
